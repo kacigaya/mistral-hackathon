@@ -1,0 +1,10 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+timestral @ git+https://github.com/mistralai/timestral.git
+numpy
+pandas
+pyarrow
+clickhouse-connect
+fastapi
+uvicorn
+python-dotenv

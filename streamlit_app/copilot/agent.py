@@ -1,5 +1,6 @@
 import hmac
 import json
+import logging
 import os
 import threading
 import uuid
@@ -339,6 +340,7 @@ def run(station_id: str, farmer: dict[str, Any]) -> dict[str, Any]:
                 )
         forecast = results.get("get_forecast", {})
         record = {
+            "plan_type": "water",
             "forecast": [
                 {
                     "date": step["date"],
@@ -404,8 +406,11 @@ def review(draft: dict[str, Any], approved: bool, reviewer: str, passcode: str) 
             draft["trace_id"],
             reviewer=designated,
         )
-    tracer.create_score(
-        name="reviewer_decision", value=float(approved), trace_id=draft["trace_id"]
-    )
-    tracer.flush()
+    try:
+        tracer.create_score(
+            name="reviewer_decision", value=float(approved), trace_id=draft["trace_id"]
+        )
+        tracer.flush()
+    except Exception as error:
+        logging.getLogger(__name__).warning("Could not trace the saved review: %s", type(error).__name__)
     return status

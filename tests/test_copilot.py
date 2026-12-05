@@ -13,7 +13,7 @@ os.environ.update(
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "streamlit_app"))
 
-from copilot import agent, fluvial, tools
+from copilot import agent, fluvial, services, tools
 
 FORECAST_ROWS = [
     {
@@ -241,6 +241,36 @@ class agentTest(unittest.TestCase):
         )
 
 
+class SavedDraftTest(unittest.TestCase):
+    @patch("copilot.services.query")
+    def testRestoresDraftIdentityAndScopesSelection(self, query):
+        query.return_value = [{
+            "draft_id": DRAFT["run_id"],
+            "station_id": DRAFT["station_id"],
+            "langfuse_trace_id": DRAFT["trace_id"],
+            "content": json.dumps({"run_id": "wrong", "trace_id": "wrong", "summary": "Check flow."}),
+        }]
+        self.assertEqual(
+            services.latest_draft(DRAFT["station_id"]), {**DRAFT, "summary": "Check flow."}
+        )
+        self.assertEqual(query.call_args.args[1], {
+            "station_id": DRAFT["station_id"], "plan_type": "water", "vessel_key": "",
+        })
+        query.return_value = []
+        self.assertIsNone(services.latest_draft(DRAFT["station_id"], "freycinet"))
+        self.assertEqual(query.call_args.args[1], {
+            "station_id": DRAFT["station_id"], "plan_type": "fluvial", "vessel_key": "freycinet",
+        })
+
+    @patch("copilot.services.query")
+    def testRejectsWrongStationOrInvalidRecord(self, query):
+        for station_id, content in (("WRONG", "{}"), (DRAFT["station_id"], "[]")):
+            with self.subTest(station=station_id, content=content):
+                query.return_value = [{"station_id": station_id, "content": content}]
+                with self.assertRaises(ValueError):
+                    services.latest_draft(DRAFT["station_id"])
+
+
 class FluvialDraftTest(unittest.TestCase):
     @patch("copilot.agent.MODEL", "mistral-large-4-0")
     @patch("copilot.services.save_output")
@@ -314,6 +344,13 @@ class reviewTest(unittest.TestCase):
             save_output.call_args.args[2:5], ("decision", "approved", "approved")
         )
         self.assertEqual(save_output.call_args.kwargs["reviewer"], "Alex")
+
+    @patch("copilot.services.decision", return_value=None)
+    @patch.object(agent.tracer, "flush", side_effect=RuntimeError("Trace unavailable"))
+    def testTraceFailureKeepsSavedDecision(self, _, __, save_output):
+        with self.assertLogs("copilot.agent", level="WARNING"):
+            self.assertEqual(agent.review(DRAFT, False, "Alex", "s3cret"), "rejected")
+        save_output.assert_called_once()
 
     @patch("copilot.services.decision", return_value=None)
     def testOtherReviewerIsRejected(self, _, save_output):

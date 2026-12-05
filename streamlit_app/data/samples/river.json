@@ -35,9 +35,23 @@
     {"date": "2025-07-19", "observed": 4.6, "p10": 4.2, "estimate": 4.6, "p90": 5.1},
     {"date": "2025-07-20", "observed": 4.4, "p10": 4.1, "estimate": 4.5, "p90": 5.1}
   ],
-  "draft": [
-    "In this example, the lower forecast bound falls below the sample threshold on August 12.",
-    "Check soil moisture before the next irrigation and water the plots that need it.",
-    "Check local water restrictions on VigiEau before changing withdrawals."
-  ]
+  "draft": {
+    "summary": "The lower flow forecast falls below the sample threshold on August 12. Check soil moisture and local restrictions before changing irrigation.",
+    "days": [
+      {"date": "2025-08-08", "action": "water", "advice": "Check soil moisture. Water only the plots that need it."},
+      {"date": "2025-08-09", "action": "water", "advice": "Check soil moisture. Water only the plots that need it."},
+      {"date": "2025-08-10", "action": "water", "advice": "Check soil moisture. Water only the plots that need it."},
+      {"date": "2025-08-11", "action": "water", "advice": "Check soil moisture. Water only the plots that need it."},
+      {"date": "2025-08-12", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-13", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-14", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-15", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-16", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-17", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-18", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-19", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-20", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."},
+      {"date": "2025-08-21", "action": "water_less", "advice": "The lower flow forecast is below the sample threshold. Prioritize dry plots and check local restrictions."}
+    ]
+  }
 }

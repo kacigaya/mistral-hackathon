@@ -98,7 +98,10 @@ class streamlitDemoTest(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(len(app.tabs), 0)
 
-    def testSampleDraftStaysAfterRerun(self):
+    @patch.dict(os.environ, LIVE)
+    @patch("copilot.agent.run")
+    @patch("copilot.services.save_output")
+    def testSampleDraftStaysAfterRerun(self, save, run):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
         app.button(key="open_river_bulletin").click().run()
         self.assertFalse(any("Sample draft" in item.value for item in app.markdown))
@@ -108,6 +111,10 @@ class streamlitDemoTest(unittest.TestCase):
         app.run()
         self.assertFalse(app.exception)
         self.assertTrue(any("Awaiting review" in item.value for item in app.markdown))
+        next(button for button in app.button if button.label == "Approve plan").click().run()
+        self.assertTrue(any("Decision: Approved" in item.value for item in app.markdown))
+        run.assert_not_called()
+        save.assert_not_called()
 
 
 class backtestHelpersTest(unittest.TestCase):
@@ -145,19 +152,42 @@ class backtestHelpersTest(unittest.TestCase):
         self.assertAlmostEqual(scores[backtest.GR6J]["mae"], 1.0)
         self.assertAlmostEqual(scores[backtest.GR6J]["rmse"], 1.0)
         self.assertIsNone(scores[backtest.GR6J]["coverage"])
-        self.assertTrue(any("Sample draft" in item.value for item in app.markdown))
 
 
 @patch.dict(os.environ, LIVE)
 @patch("copilot.agent.run", return_value=DRAFT)
+@patch("copilot.services.decision", return_value=None)
 class liveCopilotTest(unittest.TestCase):
-    def testLiveDraftShowsDayPlanWithoutReviewer(self, run):
+    def setUp(self):
+        sample = json.loads((app_dir / "data" / "samples" / "river.json").read_text())
+        self.enterContext(patch("live.configured", return_value=True))
+        self.enterContext(patch("live.forecast_stations", return_value=[
+            {"station_id": "O001004003"}, {"station_id": "K040301001"}
+        ]))
+        self.load = self.enterContext(patch("live.load", return_value={
+            "observed": sample["observed"],
+            "forecast": sample["forecast"],
+            "backtest": sample["backtest"],
+            "anomaly_score": -0.5,
+            "model": "timestral-209m",
+            "issued_at": "2025-08-07",
+        }))
+        self.benchmarks = self.enterContext(patch("live.benchmarks_available", return_value=True))
+        self.enterContext(patch("live.last_observed", return_value=None))
+
+    def clickhouse_app(self):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
+        return app.segmented_control(key="source").set_value("ClickHouse").run()
+
+    def testLiveDraftShowsDayPlanAwaitingReview(self, _, run):
+        app = self.clickhouse_app()
         app.button(key="open_river_bulletin").click().run()
         next(b for b in app.button if "Draft" in b.label).click().run()
         self.assertFalse(app.exception)
         run.assert_called_once_with("O001004003", ANY)
-        self.assertIn("VigiEau did not answer.", app.warning[1].value)
+        self.assertIn("VigiEau did not answer.", app.warning[0].value)
+        self.assertTrue(any("timestral-209m issued" in item.value for item in app.caption))
+        self.assertTrue(any("each model" in item.value for item in app.tabs[1].header))
         plan = next(t.value for t in app.table if "Day" in t.value.columns)
         self.assertEqual(list(plan["Day"]), ["Wednesday 13 Aug", "Thursday 14 Aug"])
         self.assertEqual(list(plan["What to do"]), ["Water less", "Do not water"])
@@ -165,13 +195,11 @@ class liveCopilotTest(unittest.TestCase):
         self.assertEqual(
             list(plan["River flow (m³/s)"]), ["2.30 to 3.10", "2.20 to 3.00"]
         )
-        self.assertEqual(len(app.get("vega_lite_chart")), 4)
-        self.assertFalse(app.text_input)
-        page = " ".join(item.value for item in [*app.markdown, *app.caption])
-        self.assertNotIn("review", page.lower())
+        self.assertEqual(len(app.tabs[0].get("vega_lite_chart")), 3)
+        self.assertTrue(any("Awaiting review" in item.value for item in app.markdown))
 
-    def testMapSelectionChoosesStation(self, run):
-        app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
+    def testMapSelectionChoosesStation(self, _, run):
+        app = self.clickhouse_app()
         self.assertEqual(app.selectbox(key="map_river_search").value, "O001004003")
         app.selectbox(key="map_river_search").set_value("K040301001").run()
         app.button(key="open_river_bulletin").click().run()
@@ -182,11 +210,54 @@ class liveCopilotTest(unittest.TestCase):
         next(b for b in app.button if "Draft" in b.label).click().run()
         self.assertFalse(app.exception)
         run.assert_called_once_with("K040301001", ANY)
+        self.load.assert_called_with("K040301001")
+        self.load.reset_mock()
+        app.segmented_control(key="source").set_value("Sample").run()
+        self.assertFalse(app.exception)
+        self.load.assert_not_called()
+        self.assertTrue(any("Sample forecast data" in item.value for item in app.caption))
 
     @patch.dict(os.environ, {"COPILOT_STATION_ID": ""})
-    def testUnknownActiveStationAsksForMapPick(self, run):
-        app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10)
+    def testUnknownActiveStationAsksForMapPick(self, _, run):
+        app = self.clickhouse_app()
         app.session_state["active_station_id"] = "NOT_A_STATION"
         app.run()
-        self.assertTrue(any("Map tab" in item.value for item in app.info))
+        self.assertTrue(app.button(key="open_river_bulletin"))
+        self.load.assert_not_called()
         run.assert_not_called()
+
+    def testClickHouseBacktestUsesStoredForecastWithoutBenchmarks(self, _, run):
+        self.benchmarks.return_value = False
+        app = self.clickhouse_app()
+        app.button(key="open_river_bulletin").click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("Timestral run issued 2025-08-07" in item.value for item in app.tabs[1].caption))
+        run.assert_not_called()
+
+    @patch.dict(os.environ, {"COPILOT_REVIEWER": "Alex", "COPILOT_REVIEWER_PASSCODE": "test-passcode"})
+    @patch("copilot.services.latest_draft", return_value=DRAFT)
+    @patch("copilot.services.save_output")
+    def testReviewerLoadsAndApprovesSavedWaterPlan(self, save, latest, decision, run):
+        self.enterContext(patch.dict(os.environ, {"MISTRAL_API_KEY": ""}))
+        app = self.clickhouse_app()
+        app.button(key="open_river_bulletin").click().run()
+        self.assertTrue(next(button for button in app.button if "Draft a water-saving" in button.label).disabled)
+        app.button(key="load_copilot_draft").click().run()
+        latest.assert_called_once_with("O001004003", "")
+        run.assert_not_called()
+        approve = next(button for button in app.button if button.label == "Approve plan")
+        name_key = f"review_{DRAFT['run_id']}_name"
+        passcode_key = f"review_{DRAFT['run_id']}_passcode"
+        app.text_input(key=name_key).set_value("Alex")
+        app.text_input(key=passcode_key).set_value("wrong")
+        approve.click().run()
+        save.assert_not_called()
+        self.assertTrue(any("designated reviewer" in error.value for error in app.error))
+        app.text_input(key=name_key).set_value("Alex")
+        app.text_input(key=passcode_key).set_value("test-passcode")
+        save.side_effect = lambda *args, **kwargs: setattr(decision, "return_value", {"status": "approved"})
+        next(button for button in app.button if button.label == "Approve plan").click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("Decision: Approved" in item.value for item in app.markdown))
+        self.assertFalse(any(button.label == "Approve plan" for button in app.button))
+        self.assertEqual(save.call_args.args[:5], (DRAFT["run_id"], "O001004003", "decision", "approved", "approved"))

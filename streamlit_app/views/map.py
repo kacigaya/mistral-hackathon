@@ -82,8 +82,10 @@ def build_france_map_deck(stations_df: pd.DataFrame, is_satellite: bool = False)
     df_map["dot_color"] = [[80, 188, 254, 240] if is_satellite else [20, 120, 240, 235]] * len(df_map)
     df_map["tooltip_title"] = df_map["name"]
     df_map["tooltip_body"] = [
-        f"{r.basin} · {r.station_id}<br/>Catchment: {r.area_km2:.1f} km² · Q20: {r.q20_m3_s:.2f} m³/s"
-        for r in df_map.itertuples()
+        f"{basin} · {station_id}<br/>Catchment: {area:.1f} km² · Q20: {q20:.2f} m³/s"
+        for basin, station_id, area, q20 in df_map[
+            ["basin", "station_id", "area_km2", "q20_m3_s"]
+        ].itertuples(index=False, name=None)
     ]
 
     layers = [
@@ -185,6 +187,7 @@ def render_france_map(
     selected_station_id: str | None = None,
     *,
     show_open_button: bool = False,
+    available_station_ids: set[str] | None = None,
 ) -> tuple[str, bool] | str:
     """Render the interactive France river map view.
 
@@ -192,6 +195,9 @@ def render_france_map(
     Otherwise returns ``station_id``.
     """
     stations_df = load_france_stations()
+    if available_station_ids is not None:
+        stations_df = stations_df[stations_df["station_id"].isin(available_station_ids)]
+    visible_ids = set(stations_df["station_id"])
 
     m1, m2, m3 = st.columns(3)
     m1.metric("French Rivers Indexed", f"{len(stations_df):,}", border=True)
@@ -221,7 +227,7 @@ def render_france_map(
     )
     if map_event and getattr(map_event, "selection", None):
         picked = map_event.selection.get("objects", {}).get("all_stations") or []
-        if picked and "station_id" in picked[0]:
+        if picked and picked[0].get("station_id") in visible_ids:
             st.session_state["map_river_search"] = picked[0]["station_id"]
 
     gauge_color = "#50BCFE" if is_satellite else "#1478F0"
@@ -237,13 +243,16 @@ def render_france_map(
     )
     st.markdown(legend_html, unsafe_allow_html=True)
 
-    sorted_df = stations_df.sort_values("name")
+    sorted_df = stations_df.sort_values("name")[["station_id", "name", "basin"]]
     labels = {
-        r.station_id: f"{r.name} ({r.basin} · {r.station_id})"
-        for r in sorted_df.itertuples()
+        station_id: f"{name} ({basin} · {station_id})"
+        for station_id, name, basin in sorted_df.itertuples(index=False, name=None)
     }
     station_ids = list(labels)
     default_idx = station_ids.index(selected_station_id) if selected_station_id in labels else 0
+    previous_pick = st.session_state.get("map_river_search")
+    if previous_pick is not None and previous_pick not in visible_ids:
+        del st.session_state["map_river_search"]
 
     if show_open_button:
         pick_col, btn_col = st.columns([3, 1], vertical_alignment="bottom")
@@ -251,7 +260,7 @@ def render_france_map(
             "Select any French river (click a dot on the map or search below)",
             station_ids,
             index=default_idx,
-            format_func=labels.get,
+            format_func=labels.__getitem__,
             key="map_river_search",
         )
         open_clicked = btn_col.button(
@@ -266,7 +275,7 @@ def render_france_map(
         "Select any French river (search by river name, town, basin, or station ID)",
         station_ids,
         index=default_idx,
-        format_func=labels.get,
+        format_func=labels.__getitem__,
         key="map_river_search",
     )
 

@@ -12,6 +12,7 @@ from clickhouse_connect.driver.exceptions import ClickHouseError
 import copilot.fluvial as fluvial
 from copilot import agent, services
 from copilot.tools import ToolError
+from views.review import LoadLatestDraft, RenderHumanReview
 
 
 @dataclass(frozen=True)
@@ -188,6 +189,8 @@ def RenderFluvialCopilot(
     station_name: str,
     forecast_rows: list[dict],
     q20_m3_s: float,
+    *,
+    live_source: bool,
 ) -> None:
     """Render the plain-language day-by-day Fluvial Transport plan card (PR #7 style)."""
     with st.container(border=True):
@@ -206,11 +209,14 @@ def RenderFluvialCopilot(
         )
 
         draft = None
-        if services.live():
+        if live_source:
             if station_id is None:
                 st.info("Pick a station on the France map to draft a transport plan.")
                 return
-            if st.button("Draft a transport plan", type="primary", key="draft_fluvial_plan"):
+            can_draft = services.live()
+            if not can_draft:
+                st.info("Set MISTRAL_API_KEY to generate new drafts. You can still load a saved draft.")
+            if st.button("Draft a transport plan", type="primary", key="draft_fluvial_plan", disabled=not can_draft):
                 with st.spinner("Mistral Large 4 is drafting the transport plan…"):
                     try:
                         st.session_state["fluvial_draft"] = fluvial.run(
@@ -222,6 +228,7 @@ def RenderFluvialCopilot(
                         st.error("ClickHouse could not read the forecast or save the draft. Try again.")
                     except agent.MODEL_ERRORS:
                         st.error("Mistral could not generate the transport draft. Try again.")
+            LoadLatestDraft("fluvial_draft", station_id, chosen_vessel)
             draft = st.session_state.get("fluvial_draft")
             if (
                 not draft
@@ -315,3 +322,7 @@ def RenderFluvialCopilot(
                 hide_index=True,
                 alt="Lower and upper river flow forecasts for each day in the plan.",
             )
+        if draft:
+            RenderHumanReview(draft)
+        elif not live_source:
+            RenderHumanReview(sample_key=f"sample_fluvial_review_{sid_key}_{chosen_vessel}")

@@ -1,11 +1,40 @@
 import json
+import os
+import sys
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
+os.environ.update(
+    {"MISTRAL_API_KEY": "", "LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
+)
+
 app_dir = Path(__file__).resolve().parents[1] / "streamlit_app"
+sys.path.insert(0, str(app_dir))
+LIVE = {
+    "MISTRAL_API_KEY": "test",
+    "CLICKHOUSE_HOST": "test",
+    "CLICKHOUSE_PASSWORD": "test",
+    "COPILOT_STATION_ID": "A105003001",
+    "COPILOT_REVIEWER": "Alex",
+    "COPILOT_REVIEWER_PASSCODE": "s3cret",
+}
+DRAFT = {
+    "run_id": "6f1c1b8e-8c55-4c3a-9b8b-3f0c6f1e2a10",
+    "station_id": "A105003001",
+    "trace_id": "0" * 32,
+    "steps": ["Water at night."],
+    "evidence": [{"date": "2025-08-12", "p10": 2.3, "p90": 3.1}],
+    "data_gaps": ["VigiEau did not answer."],
+    "extra_withdrawal_m3": 0,
+    "forecast_issued_at": "2025-08-07",
+    "horizon_days": 14,
+    "checks": {"rule_grounded": 1.0},
+    "judge": None,
+}
 
 
 class streamlitDemoTest(unittest.TestCase):
@@ -47,3 +76,45 @@ class streamlitDemoTest(unittest.TestCase):
         app.run()
         self.assertFalse(app.exception)
         self.assertTrue(any("Awaiting review" in item.value for item in app.markdown))
+
+
+@patch.dict(os.environ, LIVE)
+@patch("copilot.agent.run", return_value=DRAFT)
+class liveCopilotTest(unittest.TestCase):
+    def testApprovedOnlyAfterDesignatedDecision(self, run):
+        decisions = []
+        with (
+            patch(
+                "copilot.services.decision",
+                side_effect=lambda _: decisions[0] if decisions else None,
+            ),
+            patch(
+                "copilot.services.save_output",
+                side_effect=lambda *args, reviewer: decisions.append(
+                    {"status": args[4], "reviewer": reviewer}
+                ),
+            ),
+        ):
+            app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
+            app.button[0].click().run()
+            run.assert_called_once()
+            self.assertTrue(
+                any("Awaiting review" in item.value for item in app.markdown)
+            )
+            self.assertIn("VigiEau did not answer.", app.warning[1].value)
+
+            app.text_input[0].input("alex")
+            app.text_input[1].input("guess")
+            next(b for b in app.button if b.label == "Approve").click().run()
+            self.assertIn("designated reviewer", app.error[0].value)
+            self.assertEqual(decisions, [])
+            self.assertFalse(app.success)
+
+            app.text_input[1].input("s3cret")
+            next(b for b in app.button if b.label == "Approve").click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(decisions, [{"status": "approved", "reviewer": "Alex"}])
+            self.assertEqual(app.success[0].value, "Approved by Alex")
+            self.assertFalse(
+                any("Awaiting review" in item.value for item in app.markdown)
+            )

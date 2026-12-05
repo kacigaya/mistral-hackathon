@@ -52,4 +52,16 @@ uv pip install --python .venv/bin/python -r streamlit_app/requirements.txt
 ```
 
 The app listens on `127.0.0.1:8501` by default. Stop the app before using the same terminal for tests, or use a second terminal.
-The sample in `streamlit_app/data/samples/river.json` contains fictional flow observations, forecasts, and a prepared draft. It runs offline. The draft stays pending for the session. Connect the shared ClickHouse results and the teammate's review decision when they are available.
+The sample in `streamlit_app/data/samples/river.json` contains fictional flow observations, forecasts, and a prepared draft. It runs offline. The draft stays pending for the session.
+
+### Copilot
+
+The copilot runs live when `.env` sets `MISTRAL_API_KEY`, `CLICKHOUSE_HOST`, `CLICKHOUSE_PASSWORD`, and `COPILOT_STATION_ID`. Otherwise the app shows the offline sample draft. Code is in `streamlit_app/copilot/`.
+
+1. Mistral Large 4 (`mistral-large-4-0`) calls narrow tools: Timestral forecasts, observations, and anomaly scores from ClickHouse, VigiEau restrictions, and the Open-Meteo rain forecast. The station is fixed by the server, not by the model.
+2. The model must finish with `submit_plan`. The app adds its own data gap for each failed tool and for a skipped VigiEau check. The `rule_checked_restrictions` score shows whether VigiEau was read. The run stops after 8 rounds.
+3. The app stores the draft in `agent_outputs` with `kind = 'plan'` and `status = 'draft'`.
+4. Langfuse records each model call, tool call, and SQL query in one trace. It also records rule checks, a `mistral-small-latest` judge score, and the reviewer decision. Tracing is off when `LANGFUSE_PUBLIC_KEY` is empty.
+5. Rule 5: only the person named in `COPILOT_REVIEWER`, with the passcode in `COPILOT_REVIEWER_PASSCODE`, can approve or reject. The app writes a `kind = 'decision'` row. It shows "Approved" only after it reads that row from ClickHouse. The first decision is final.
+
+Limits: the reviewer check is a shared passcode, not per-user authentication. Use Streamlit OIDC login if the app becomes public. A lock stops duplicate decisions inside one app process only. With several app processes, two decisions can still race; the app then shows the earliest row. The Open-Meteo rain forecast always starts today, even when the stored Timestral forecast is older.

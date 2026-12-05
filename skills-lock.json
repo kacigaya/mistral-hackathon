@@ -1,0 +1,26 @@
+{
+  "skills": {
+    "clickhouse-best-practices": {
+      "commit": "0d6915c5bfff79282e40e424394e9691cafd488d",
+      "computedHash": "9f89e345eca543aa85077b886f84bdc4c984fead28673a48319e354e29d9dacd",
+      "skillPath": "skills/clickhouse-best-practices/SKILL.md",
+      "source": "ClickHouse/agent-skills",
+      "sourceType": "github"
+    },
+    "developing-with-streamlit": {
+      "commit": "c69a265613f17cdd69d42e6f67b704214178fae5",
+      "computedHash": "f3a8a72566b27db4972db92d23cb59a944c10c9c5769f6bfb35d295472cdf397",
+      "skillPath": "developing-with-streamlit/SKILL.md",
+      "source": "streamlit/agent-skills",
+      "sourceType": "github"
+    },
+    "langfuse": {
+      "commit": "efefd931f34be4107f69350d258af7f88e9b07cd",
+      "computedHash": "be7071becb6778d02109a77c564a67c633b9decae2eb5350ab3ff9817732c84c",
+      "skillPath": "skills/langfuse/SKILL.md",
+      "source": "langfuse/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

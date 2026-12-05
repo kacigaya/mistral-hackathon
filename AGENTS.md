@@ -59,6 +59,7 @@ uv pip install --python .venv/bin/python pytest
 ```
 
 The app listens on `127.0.0.1:8501` by default. Stop the app before using the same terminal for tests, or use a second terminal.
+Use **Theme** in the top-right menu to choose **System**, **Light**, or **Dark**.
 The sample in `streamlit_app/data/samples/river.json` contains fictional flow observations, forecasts, and a prepared draft. It runs offline. The draft stays pending for the session.
 
 ### Copilot

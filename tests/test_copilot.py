@@ -98,6 +98,31 @@ class toolDispatchTest(unittest.TestCase):
             tools.dispatch("get_forecast", {}, "A105003001")["error"],
         )
 
+    @patch("copilot.tools.station_location", return_value={"lat": 47.6, "lon": 7.2})
+    @patch("copilot.tools.fetch_json")
+    @patch("copilot.tools.query")
+    def testRainCoversForecastWindow(self, query, fetch_json, _):
+        query.return_value = [{"days": 2, "start": "2020-08-11", "end": "2020-08-12"}]
+        fetch_json.return_value = {
+            "daily": {
+                "time": ["2020-08-11", "2020-08-12"],
+                "precipitation_sum": [0.0, 4.2],
+            }
+        }
+        result = tools.dispatch("get_rain_forecast", "{}", "A105003001")
+        url, params = fetch_json.call_args.args
+        self.assertIn("archive-api", url)
+        self.assertEqual(
+            (params["start_date"], params["end_date"]), ("2020-08-11", "2020-08-12")
+        )
+        self.assertIn("observed rain", result["source"])
+        self.assertEqual(
+            result["days"][1], {"date": "2020-08-12", "precipitation": 4.2}
+        )
+
+        query.return_value = [{"days": 0, "start": "1970-01-01", "end": "1970-01-01"}]
+        self.assertIn("error", tools.dispatch("get_rain_forecast", "{}", "A105003001"))
+
 
 class agentTest(unittest.TestCase):
     @patch("copilot.tools.fetch_json", return_value=[])

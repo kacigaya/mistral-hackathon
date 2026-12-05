@@ -111,6 +111,7 @@ class liveCopilotTest(unittest.TestCase):
         plan = next(t.value for t in app.table if "Day" in t.value.columns)
         self.assertEqual(list(plan["Day"]), ["Wednesday 13 Aug", "Thursday 14 Aug"])
         self.assertEqual(list(plan["What to do"]), ["Water less", "Do not water"])
+        self.assertEqual(list(plan["Rain (mm)"]), ["0.0", "19.1"])
         self.assertEqual(
             list(plan["River flow (m³/s)"]), ["2.30 to 3.10", "2.20 to 3.00"]
         )

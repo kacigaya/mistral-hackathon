@@ -85,7 +85,12 @@ def RenderDayPlan(draft: dict[str, Any]) -> None:
             "Day": [DayLabel(day["date"]) for day in days],
             "What to do": [ACTIONS[day["action"]] for day in days],
             "Why": [day["advice"] for day in days],
-            "Rain (mm)": [rain.get(day["date"]) for day in days],
+            "Rain (mm)": [
+                f"{rain[day['date']]:.1f}"
+                if rain.get(day["date"]) is not None
+                else None
+                for day in days
+            ],
             "River flow (m³/s)": [
                 f"{flow[day['date']]['p10']:.2f} to {flow[day['date']]['p90']:.2f}"
                 if day["date"] in flow
@@ -108,11 +113,15 @@ def RenderDayPlan(draft: dict[str, Any]) -> None:
         st.subheader("Rain", anchor=False)
         st.bar_chart(
             {
-                "Day": [DayLabel(day["date"]) for day in draft["rain"]],
+                "Day": [
+                    f"{date.fromisoformat(day['date']):%a} "
+                    f"{date.fromisoformat(day['date']).day}"
+                    for day in draft["rain"]
+                ],
                 "Rain (mm)": [day["precipitation"] for day in draft["rain"]],
             },
             x="Day",
             y="Rain (mm)",
             sort=False,
-            height=220,
+            height=240,
         )

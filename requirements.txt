@@ -8,3 +8,4 @@ clickhouse-connect
 fastapi
 uvicorn
 python-dotenv
+requests

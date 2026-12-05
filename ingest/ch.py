@@ -16,4 +16,5 @@ def client():
         password=os.environ["CLICKHOUSE_PASSWORD"],
         database=os.environ.get("CLICKHOUSE_DATABASE", "default"),
         secure=True,
+        connect_timeout=60,  # an idle Cloud service takes a few seconds to wake
     )

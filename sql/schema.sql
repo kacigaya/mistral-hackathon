@@ -69,3 +69,39 @@ CREATE TABLE IF NOT EXISTS agent_outputs
 )
 ENGINE = MergeTree
 ORDER BY (created_at, run_id);
+
+-- Open-Meteo daily weather at each station: observed (archive) and forecast.
+CREATE TABLE IF NOT EXISTS weather
+(
+    station_id   String,
+    date         Date,
+    kind         Enum8('observed' = 1, 'forecast' = 2),
+    precip_mm    Nullable(Float64),
+    temp_c       Nullable(Float64),
+    et0_mm       Nullable(Float64),            -- FAO reference evapotranspiration
+    issued_at    Date,                         -- day the values were fetched
+    loaded_at    DateTime DEFAULT now()
+)
+ENGINE = ReplacingMergeTree(loaded_at)
+ORDER BY (station_id, kind, date);
+
+-- VigiEau drought restrictions in force at each station, one row per zone and check day.
+CREATE TABLE IF NOT EXISTS restrictions
+(
+    station_id      String,
+    checked_at      Date,
+    zone_id         UInt64,
+    zone_code       String,
+    zone_name       String,
+    zone_type       LowCardinality(String),    -- SUP surface water | SOU groundwater | AEP drinking water
+    severity        LowCardinality(String),    -- vigilance | alerte | alerte_renforcee | crise
+    departement     LowCardinality(String),
+    arrete_id       UInt64,
+    valid_from      Nullable(Date),
+    valid_to        Nullable(Date),
+    arrete_url      String,
+    farm_usages     String,                    -- JSON list of {name, theme, rule} for farms
+    loaded_at       DateTime DEFAULT now()
+)
+ENGINE = ReplacingMergeTree(loaded_at)
+ORDER BY (station_id, checked_at, zone_id);

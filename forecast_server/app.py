@@ -43,6 +43,7 @@ def clickhouse():
         password=os.environ["CLICKHOUSE_PASSWORD"],
         database=os.environ.get("CLICKHOUSE_DATABASE", "default"),
         secure=True,
+        connect_timeout=60,  # an idle Cloud service takes a few seconds to wake
     )
 
 
@@ -66,8 +67,44 @@ def history(station_id: str, until: date) -> pd.Series:
     return series.reindex(full)
 
 
-def run_timestral(series: pd.Series, horizon: int) -> dict[str, np.ndarray]:
-    fc = forecaster().forecast(series.to_numpy(dtype=np.float64, copy=True), prediction_length=horizon)
+def weather(station_id: str, start: date, end: date) -> pd.DataFrame | None:
+    """Daily precipitation and temperature from `start` to `end` as known covariates.
+
+    rank 0 = CAMELS-FR, 1 = Open-Meteo observed, 2 = Open-Meteo forecast.
+    """
+    df = clickhouse().query_df(
+        "SELECT date, precip_mm, temp_c, 0 AS rank FROM observations FINAL "
+        "WHERE station_id = {s:String} AND date BETWEEN {a:Date} AND {b:Date} AND precip_mm IS NOT NULL "
+        "UNION ALL SELECT date, precip_mm, temp_c, if(kind = 'observed', 1, 2) AS rank FROM weather FINAL "
+        "WHERE station_id = {s:String} AND date BETWEEN {a:Date} AND {b:Date}",
+        parameters={"s": station_id, "a": start, "b": end},
+    )
+    return None if df.empty else df.assign(date=pd.to_datetime(df["date"]))
+
+
+def covariates(station_id: str, context: pd.Series, horizon: int, future_kind: str):
+    """(1, 2, T + horizon) array of precipitation and temperature, or None."""
+    start = context.index[0].date()
+    issued = context.index[-1].date()
+    end = issued + timedelta(days=horizon)
+    df = weather(station_id, start, end)
+    if df is None:
+        return None
+    past = df[(df["date"] <= pd.Timestamp(issued)) & (df["rank"] < 2)]
+    future = df[(df["date"] > pd.Timestamp(issued))
+                & (df["rank"] == (2 if future_kind == "forecast" else 1))]
+    if future["date"].nunique() < horizon:
+        return None
+    wx = (pd.concat([past, future]).sort_values("rank").groupby("date")[["precip_mm", "temp_c"]]
+          .last().reindex(pd.date_range(start, end, freq="D")))
+    wx = wx.interpolate(limit_direction="both").fillna(0.0)
+    return wx.to_numpy(dtype=np.float64, copy=True).T[None]
+
+
+def run_timestral(series: pd.Series, horizon: int, known=None) -> dict[str, np.ndarray]:
+    kw = {"known_covariates": known} if known is not None else {}
+    fc = forecaster().forecast(series.to_numpy(dtype=np.float64, copy=True)[None, None],
+                               prediction_length=horizon, **kw)
     # Single series input: squeeze to (horizon,). River flow cannot be negative.
     return {
         name: np.clip(np.asarray(fc.quantile(q)).reshape(-1), 0, None)
@@ -90,18 +127,25 @@ def forecast(
     station_id: str,
     issued_at: date,
     horizon: int = Query(14, ge=1, le=366),
+    use_weather: bool = True,
     x_token: str | None = Header(default=None),
 ):
-    """Forecast `horizon` days after `issued_at` using only data up to `issued_at`."""
+    """Forecast `horizon` days after `issued_at` using only data up to `issued_at`.
+
+    When the Open-Meteo forecast covers the horizon, precipitation and temperature are
+    passed as known covariates and the model name gets a "+meteo" suffix.
+    """
     check_token(x_token)
-    q = run_timestral(history(station_id, issued_at), horizon)
+    context = history(station_id, issued_at)
+    known = covariates(station_id, context, horizon, "forecast") if use_weather else None
+    q = run_timestral(context, horizon, known)
     out = pd.DataFrame({
         "run_id": str(uuid.uuid4()),
         "station_id": station_id,
         "issued_at": issued_at.isoformat(),
         "target_date": [(issued_at + timedelta(days=i + 1)).isoformat() for i in range(horizon)],
         **q,
-        "model": MODEL_ID.split("/")[-1].lower(),
+        "model": MODEL_ID.split("/")[-1].lower() + ("+meteo" if known is not None else ""),
     })
     return jsonl(out)
 
@@ -117,10 +161,13 @@ def anomaly(
 
     score = 0 inside [p10, p90]; outside, distance to the nearest bound divided by the
     interval width (so 1.0 means one interval-width beyond the bound). Negative = drier.
+    The forecast is conditioned on the weather that was observed over the window.
     """
     check_token(x_token)
     issued = end_date - timedelta(days=window)
-    q = run_timestral(history(station_id, issued), window)
+    context = history(station_id, issued)
+    # Observed weather is fair here: was the flow abnormal given the rain that fell?
+    q = run_timestral(context, window, covariates(station_id, context, window, "observed"))
     observed = history(station_id, end_date).iloc[-window:].to_numpy()
     width = np.maximum(q["p90"] - q["p10"], 1e-6)
     score = np.where(observed < q["p10"], (observed - q["p10"]) / width,

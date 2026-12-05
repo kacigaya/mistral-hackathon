@@ -29,3 +29,12 @@ See [PLAN.md](PLAN.md) for the demo scope, team roles, and data sources.
 - Use Mistral Large 4 as the orchestrating agent. It plans, delegates, and makes decisions with a 1M-token context window. Sub-agents can use smaller Mistral models. [Mistral Large 4](https://docs.mistral.ai/models/mistral-large-4-0.md)
 - Store source data, forecasts, and agent outputs in ClickHouse. Run forecasting from ClickHouse SQL. [ClickHouse](https://clickhouse.com/docs)
 - Use Langfuse to trace every prompt, tool call, and SQL query. Record evaluation scores in Langfuse. [Langfuse](https://langfuse.com/docs)
+
+## Project skills
+
+Read the skill for the tool you are changing.
+
+- [Streamlit](.agents/skills/developing-with-streamlit/SKILL.md) for the demo UI, state, and caching.
+- [ClickHouse](.agents/skills/clickhouse-best-practices/SKILL.md) for schema design, queries, and ingestion. Use the [UDF docs](https://clickhouse.com/docs/reference/functions/regular-functions/udf) for the Timestral SQL integration.
+- [Mistral API](.agents/skills/mistral-api/SKILL.md) for Large 4 orchestration, tool calls, and Rule 5.
+- [Langfuse](.agents/skills/langfuse/SKILL.md) for tracing and evaluation.

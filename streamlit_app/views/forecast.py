@@ -74,34 +74,47 @@ def RenderFlowChart(
 def RenderForecast(
     observed: list[flowRow],
     forecast: list[flowRow],
-    threshold: float,
-    anomaly_score: float,
+    threshold: float | None,
+    anomaly_score: float | None,
+    *,
+    live: bool = False,
 ) -> None:
     st.header(f"{len(forecast)}-day river flow forecast", anchor=False)
     st.caption("The shaded area shows the p10–p90 prediction interval.")
     RenderFlowChart(
         observed,
         forecast,
-        "Observed and forecast river flow with a prediction interval and a sample alert threshold.",
+        "Observed and forecast river flow with a prediction interval"
+        + (" and a sample alert threshold." if threshold is not None else "."),
         threshold,
     )
-    threshold_label = f"{threshold:g}"
-    score_label = f"{anomaly_score:.2f}"
-    st.warning(f"Sample alert threshold · {threshold_label} m³/s (dotted amber line)")
-    st.caption(f"Sample anomaly score · {score_label} out of 1")
+    if threshold is not None:
+        st.warning(f"Sample alert threshold · {threshold:g} m³/s (dotted amber line)")
+    if anomaly_score is None:
+        pass
+    elif live:
+        st.caption(
+            f"Timestral anomaly score · {anomaly_score:.2f} "
+            "(0 inside p10–p90; below 0 drier, above 0 wetter)"
+        )
+    else:
+        st.caption(f"Sample anomaly score · {anomaly_score:.2f} out of 1")
     with st.expander("View bulletin data"):
         RenderFlowTable(observed + forecast)
 
 
-def RenderBacktest(backtest: list[flowRow]) -> None:
+def RenderBacktest(backtest: list[flowRow], period: str = "a fictional period") -> None:
     st.header("How closely did the forecast match observed flow?", anchor=False)
+    if not backtest:
+        st.info("No observed flow yet for the forecast days, so there is nothing to compare.")
+        return
     st.caption(
-        "Backtest for a fictional period. The shaded area shows the p10–p90 prediction interval."
+        f"Backtest for {period}. The shaded area shows the p10–p90 prediction interval."
     )
     RenderFlowChart(
         backtest,
         backtest,
-        "Observed and forecast river flow for a fictional period.",
+        f"Observed and forecast river flow for {period}.",
     )
     error = mean(abs(row["estimate"] - row["observed"]) for row in backtest)
     coverage = mean(row["p10"] <= row["observed"] <= row["p90"] for row in backtest)

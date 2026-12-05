@@ -4,6 +4,7 @@ from pathlib import Path
 import live
 import streamlit as st
 from views.copilot import RenderCopilot
+from views.backtest import RenderBacktestComparison
 from views.forecast import RenderBacktest, RenderForecast
 
 st.set_page_config(page_title="Drought bulletin", layout="wide")
@@ -46,7 +47,7 @@ if source == "ClickHouse":
         )
         st.info("No water-saving plan in ClickHouse yet for this station.")
     with backtest:
-        RenderBacktest(data["backtest"], period=f"the run issued {data['issued_at']}")
+        RenderBacktestComparison(station_id)
     st.stop()
 
 st.caption("Sample data · Fictional monitoring station")

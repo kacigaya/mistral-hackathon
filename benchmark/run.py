@@ -4,7 +4,9 @@ Calibration uses flows strictly up to `issued_at` (10 years after a 1-year warm-
 backtest window is out of sample. The simulation over the window is driven by observed
 weather, like a perfect weather forecast.
 
-Usage: python -m benchmark.run U122401001 2021-06-30 [horizon]
+Usage: python -m benchmark.run U122401001 2021-06-30 [horizon] [--save]
+
+--save inserts the result into the ClickHouse `benchmarks` table.
 """
 
 import sys
@@ -78,12 +80,30 @@ def run(ch, station_id: str, issued_at: date, horizon: int) -> pd.DataFrame:
     })
 
 
+BENCH_COLUMNS = ["run_id", "station_id", "issued_at", "target_date", "q_sim", "model",
+                 "calib_start", "calib_kge", "params"]
+
+
+def save(ch, out: pd.DataFrame) -> None:
+    """Insert one run into `benchmarks`."""
+    rows = [[uuid.UUID(r.run_id), r.station_id, date.fromisoformat(r.issued_at),
+             date.fromisoformat(r.target_date), float(r.q_sim), r.model,
+             date.fromisoformat(r.calib_start), float(r.calib_kge), list(r.params)]
+            for r in out.itertuples(index=False)]
+    ch.insert("benchmarks", rows, column_names=BENCH_COLUMNS)
+
+
 if __name__ == "__main__":
     from ingest.ch import client
 
-    station, issued = sys.argv[1], date.fromisoformat(sys.argv[2])
-    horizon = int(sys.argv[3]) if len(sys.argv) > 3 else 14
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    station, issued = args[0], date.fromisoformat(args[1])
+    horizon = int(args[2]) if len(args) > 2 else 14
+    ch = client()
     t = time.time()
-    out = run(client(), station, issued, horizon)
+    out = run(ch, station, issued, horizon)
     print(f"{time.time() - t:.0f}s, calibration KGE {out['calib_kge'].iloc[0]:.3f}")
     print(out[["target_date", "q_sim"]].round(3).to_string(index=False))
+    if "--save" in sys.argv:
+        save(ch, out)
+        print(f"saved run {out['run_id'].iloc[0]} to benchmarks")

@@ -91,8 +91,9 @@ def covariates(station_id: str, context: pd.Series, horizon: int, future_kind: s
     if df is None:
         return None
     past = df[(df["date"] <= pd.Timestamp(issued)) & (df["rank"] < 2)]
-    future = df[(df["date"] > pd.Timestamp(issued))
-                & (df["rank"] == (2 if future_kind == "forecast" else 1))]
+    # forecast: Open-Meteo forecast only (rank 2). observed: CAMELS-FR or Open-Meteo observed.
+    future_ranks = (2,) if future_kind == "forecast" else (0, 1)
+    future = df[(df["date"] > pd.Timestamp(issued)) & df["rank"].isin(future_ranks)]
     if future["date"].nunique() < horizon:
         return None
     wx = (pd.concat([past, future]).sort_values("rank").groupby("date")[["precip_mm", "temp_c"]]
@@ -112,6 +113,35 @@ def run_timestral(series: pd.Series, horizon: int, known=None) -> dict[str, np.n
     }
 
 
+def add_storm_head(station_id: str, issued_at: date, horizon: int, q: dict, suffix: str,
+                   q0: float) -> dict:
+    """Combine Timestral quantiles with the Layer D storm increment (same weather source)."""
+    from benchmark.gr6j_cemaneige import pe_oudin
+    from model.features import load_frame
+    from model.layer_d import load_layer_d, storm_increment
+
+    ld = load_layer_d(station_id)
+    if ld is None:
+        raise HTTPException(status_code=409, detail=f"Layer D is not fitted for {station_id}")
+    frame = load_frame(station_id)
+    needed = pd.Timestamp(issued_at + timedelta(days=horizon if suffix == "+meteo-obs" else 0))
+    if frame.index.max() < needed:
+        frame = load_frame(station_id, refresh=True)
+    future = None  # observed weather from the frame (backtest)
+    if suffix == "+meteo":
+        wx = clickhouse().query_df(
+            "SELECT date, precip_mm, temp_c FROM weather FINAL WHERE station_id = {s:String} "
+            "AND kind = 'forecast' AND date > {d:Date} ORDER BY date",
+            parameters={"s": station_id, "d": issued_at})
+        future = wx.set_index(pd.to_datetime(wx["date"]))[["precip_mm", "temp_c"]].astype(float)
+        future["pet_mm"] = pe_oudin(future.index, future["temp_c"].to_numpy(), frame.attrs["lat"])
+    elif suffix == "":
+        return q  # no weather at all: nothing to drive the storm head
+    inc = storm_increment(ld, frame, pd.Timestamp(issued_at), horizon, future)
+    keys = {"p10": 0.1, "p50": 0.5, "p90": 0.9}
+    return {k: np.maximum(q0 + np.maximum(v - q0, inc[keys[k]]), 0.0) for k, v in q.items()}
+
+
 def jsonl(df: pd.DataFrame) -> PlainTextResponse:
     return PlainTextResponse(df.to_json(orient="records", lines=True, date_format="iso"),
                              media_type="application/x-ndjson")
@@ -127,25 +157,40 @@ def forecast(
     station_id: str,
     issued_at: date,
     horizon: int = Query(14, ge=1, le=366),
-    use_weather: bool = True,
+    weather: str = Query("auto", pattern="^(auto|forecast|observed|none)$"),
+    model: str = Query("timestral", pattern="^(timestral|chateau)$"),
     x_token: str | None = Header(default=None),
 ):
     """Forecast `horizon` days after `issued_at` using only data up to `issued_at`.
 
-    When the Open-Meteo forecast covers the horizon, precipitation and temperature are
-    passed as known covariates and the model name gets a "+meteo" suffix.
+    weather=auto (default): the Open-Meteo forecast when it covers the horizon ("+meteo"),
+    otherwise the observed weather ("+meteo-obs", for backtests on past dates).
+    weather=forecast / observed force one source; weather=none uses flow only.
+    model=chateau adds the Layer D storm head (model/layer_d.py): each quantile becomes
+    Q0 + max(Timestral rise, storm increment), so a storm Timestral misses is not lost.
     """
     check_token(x_token)
     context = history(station_id, issued_at)
-    known = covariates(station_id, context, horizon, "forecast") if use_weather else None
+    known, suffix = None, ""
+    if weather in ("auto", "forecast"):
+        known = covariates(station_id, context, horizon, "forecast")
+        suffix = "+meteo" if known is not None else ""
+    if known is None and weather in ("auto", "observed"):
+        # Backtest: the rain that actually fell, like a perfect weather forecast.
+        known = covariates(station_id, context, horizon, "observed")
+        suffix = "+meteo-obs" if known is not None else ""
     q = run_timestral(context, horizon, known)
+    name = MODEL_ID.split("/")[-1].lower()
+    if model == "chateau":
+        q = add_storm_head(station_id, issued_at, horizon, q, suffix, float(context.iloc[-1]))
+        name += "-chateau"
     out = pd.DataFrame({
         "run_id": str(uuid.uuid4()),
         "station_id": station_id,
         "issued_at": issued_at.isoformat(),
         "target_date": [(issued_at + timedelta(days=i + 1)).isoformat() for i in range(horizon)],
         **q,
-        "model": MODEL_ID.split("/")[-1].lower() + ("+meteo" if known is not None else ""),
+        "model": name + suffix,
     })
     return jsonl(out)
 

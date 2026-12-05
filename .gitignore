@@ -3,4 +3,5 @@ datasets/
 __pycache__/
 .env
 models/
-.streamlit/secrets.tomlmodels_cache/
+.streamlit/secrets.toml
+models_cache/

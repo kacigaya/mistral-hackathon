@@ -23,9 +23,30 @@ CONTEXT_DAYS = 2920
 EMA_SPANS = (14, 60, 180)
 EMA_WARMUP_START = "1980-01-01"
 QUANTILES = (0.1, 0.5, 0.9)
+# Open-Meteo days run 00-24 Europe/Paris; SAFRAN (CAMELS-FR) days run 06:00-06:00 UTC, i.e.
+# 07:00/08:00-07:00/08:00 in Paris. About 7 of a SAFRAN day's 24 hours fall on the next
+# Open-Meteo day, so P_hd(d) = (1 - HYDRO_W) * P_om(d) + HYDRO_W * P_om(d + 1). On 5 stations,
+# the lag correlation of rain with flow rises in 2022-2026 matched the 2005-2021 SAFRAN one best
+# for weights 0.25-0.5 (0 = unshifted was the worst but one); 0.3 is the physical value.
+HYDRO_W = 0.3
+FRAME_VERSION = 2  # bump to rebuild cached frames (2: Open-Meteo precip on the SAFRAN hydro-day)
 
 
 # --- data -----------------------------------------------------------------------------
+
+def hydro_day(precip: pd.Series, open_meteo: pd.Series | None = None) -> pd.Series:
+    """Move Open-Meteo daily precipitation onto the SAFRAN 06:00-06:00 UTC hydro-day.
+
+    precip: daily series on a regular date index. open_meteo: boolean series, True where the
+    value comes from Open-Meteo (None: all of it). SAFRAN days are left unchanged. On the last
+    Open-Meteo day, whose next day is unknown, the value is kept as is.
+    """
+    p = precip.astype(float)
+    om = pd.Series(True, index=p.index) if open_meteo is None else open_meteo.reindex(p.index).fillna(False).astype(bool)
+    nxt = p.shift(-1)
+    shifted = (1 - HYDRO_W) * p + HYDRO_W * nxt.fillna(p)
+    return p.where(~om | p.isna(), shifted.where(nxt.notna(), p))
+
 
 def load_frame(station_id: str, refresh: bool = False) -> pd.DataFrame:
     """Daily frame indexed by date: flow_m3s, precip_mm, temp_c, pet_mm (+ lat, area attrs).
@@ -35,9 +56,11 @@ def load_frame(station_id: str, refresh: bool = False) -> pd.DataFrame:
     """
     path = CACHE / f"{station_id}.parquet"
     if path.exists() and not refresh:
-        df = pd.read_parquet(path)
-        df.attrs = {k: float(v) for k, v in pd.read_json(path.with_suffix(".json"), typ="series").items()}
-        return df
+        attrs = {k: float(v) for k, v in pd.read_json(path.with_suffix(".json"), typ="series").items()}
+        if attrs.get("version") == FRAME_VERSION:
+            df = pd.read_parquet(path)
+            df.attrs = attrs
+            return df
     from ingest.ch import client
 
     ch = client()
@@ -46,7 +69,7 @@ def load_frame(station_id: str, refresh: bool = False) -> pd.DataFrame:
     flow = ch.query_df("SELECT date, flow_m3s FROM observations FINAL WHERE station_id = {s:String}",
                        parameters={"s": station_id})
     wx = ch.query_df(
-        "SELECT date, argMax(precip_mm, src) AS precip_mm, argMax(temp_c, src) AS temp_c FROM ("
+        "SELECT date, argMax(precip_mm, src) AS precip_mm, argMax(temp_c, src) AS temp_c, max(src) AS wx_src FROM ("
         " SELECT date, precip_mm, temp_c, 0 AS src FROM observations FINAL"
         " WHERE station_id = {s:String} AND precip_mm IS NOT NULL"
         " UNION ALL SELECT date, argMax(precip_mm, issued_at) AS precip_mm,"
@@ -54,15 +77,16 @@ def load_frame(station_id: str, refresh: bool = False) -> pd.DataFrame:
         " WHERE station_id = {s:String} AND kind = 'observed' GROUP BY date) GROUP BY date",
         parameters={"s": station_id})
     flow = flow.set_index(pd.to_datetime(flow["date"]))["flow_m3s"].astype(float)
-    wx = wx.set_index(pd.to_datetime(wx["date"]))[["precip_mm", "temp_c"]].astype(float)
+    wx = wx.set_index(pd.to_datetime(wx["date"]))
     idx = pd.date_range(min(flow.index.min(), wx.index.min()), max(flow.index.max(), wx.index.max()))
     df = pd.DataFrame(index=idx)
     df["flow_m3s"] = flow.reindex(idx)
-    df[["precip_mm", "temp_c"]] = wx.reindex(idx)
+    df[["precip_mm", "temp_c"]] = wx[["precip_mm", "temp_c"]].astype(float).reindex(idx)
+    df["precip_mm"] = hydro_day(df["precip_mm"], wx["wx_src"].reindex(idx) == 1)
     from benchmark.gr6j_cemaneige import pe_oudin
 
     df["pet_mm"] = pe_oudin(idx, df["temp_c"].interpolate(limit_direction="both").to_numpy(), lat)
-    df.attrs = {"lat": float(lat), "area_km2": float(area)}
+    df.attrs = {"lat": float(lat), "area_km2": float(area), "version": FRAME_VERSION}
     CACHE.mkdir(exist_ok=True)
     df.to_parquet(path)
     pd.Series(df.attrs).to_json(path.with_suffix(".json"))

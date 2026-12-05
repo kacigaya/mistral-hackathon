@@ -14,6 +14,12 @@ def window_from_run(issued_at: date, horizon: int) -> tuple[date, date]:
     return issued_at + timedelta(days=1), issued_at + timedelta(days=horizon)
 
 
+def window_label(issued_at: date, horizon: int) -> str:
+    """'19 Oct 2024 → 01 Nov 2024 · 13 days' for the target window of a run."""
+    start, end = window_from_run(issued_at, horizon)
+    return f"{start:%d %b %Y} → {end:%d %b %Y} · {horizon} days"
+
+
 def run_from_window(start: date, end: date) -> tuple[date, int]:
     """Issue date and horizon that cover [start, end]: issued the day before start."""
     if end < start:

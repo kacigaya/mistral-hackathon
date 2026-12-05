@@ -46,7 +46,7 @@ import numpy as np
 import pandas as pd
 
 from benchmark.gr6j_cemaneige import pe_oudin
-from model.features import fit_target, forecast_ab, load_frame, model_name
+from model.features import fit_target, forecast_ab, hydro_day, load_frame, model_name
 
 MODEL_WEATHER = {"14d": "nwp", "90d": "esp"}
 TRAIN_END, TRAIN_START = "2015-12-31", "1990-01-01"
@@ -65,6 +65,19 @@ LEAD_TABLE = [
 # Hook signature: (station_id, horizon_kind, issued_at, dates, {q: array}) -> ({q: array}, suffix)
 # Layers C/D register here, e.g. LAYER_HOOKS.append(apply_layer_c); suffix like "+c".
 LAYER_HOOKS: list[Callable] = []
+
+
+def target_fit(frame: pd.DataFrame, issued_at) -> "TargetFit":
+    """Layer A fit for any of the 654 stations, without leakage past issued_at.
+
+    TRAIN_START..TRAIN_END (1990-2015) when that holds at least 5 years of flow before
+    issued_at; otherwise every observed day up to issued_at (short or recent records)."""
+    end = min(pd.Timestamp(TRAIN_END), pd.Timestamp(issued_at))
+    if frame["flow_m3s"].loc[TRAIN_START:end].count() >= 5 * 365:
+        return fit_target(frame, end, TRAIN_START)
+    if frame["flow_m3s"].loc[:issued_at].count() < 365:
+        raise ValueError("less than a year of observed flow before the issue date")
+    return fit_target(frame, pd.Timestamp(issued_at))
 
 
 def _ch():
@@ -110,6 +123,7 @@ def blended_nwp(station_id: str, issued_at=None, days: int = 14, ch=None) -> pd.
                         out.at[d, "source"] = m
                     break
     out[["precip_mm", "temp_c"]] = out[["precip_mm", "temp_c"]].astype(float)
+    out["precip_mm"] = hydro_day(out["precip_mm"])  # Open-Meteo NWP onto the SAFRAN hydro-day
     lat = ch.query("SELECT lat FROM stations FINAL WHERE station_id = {s:String}",
                    parameters={"s": station_id}).first_row[0]
     out["pet_mm"] = pe_oudin(idx, out["temp_c"].interpolate(limit_direction="both").to_numpy(), lat)
@@ -194,17 +208,17 @@ def _origin(frame: pd.DataFrame) -> pd.Timestamp:
 # --- outlooks ---------------------------------------------------------------------------
 
 def outlook_14d(station_id: str, refresh: bool = False, store: bool = True) -> pd.DataFrame:
-    """14-day outlook from the blended NWP. Days between the flow origin and the NWP issue
-    (when flow lags) take the observed weather in the frame. The NWP is read as of the first
-    horizon day, so a later issue cannot inform an earlier day."""
+    """14-day outlook using NWP issued by the last observed flow day.
+
+    Fill missing leads with the nearest available values from that weather run.
+    """
     ch = _ch()
     frame = load_frame(station_id, refresh=refresh)
-    fit = fit_target(frame, TRAIN_END, TRAIN_START)
     issued_at = _origin(frame)
+    fit = target_fit(frame, issued_at)
     hor_idx = pd.date_range(issued_at + pd.Timedelta(days=1), periods=14)
-    nwp = blended_nwp(station_id, hor_idx[0], ch=ch)
-    fut = nwp[["precip_mm", "pet_mm"]].reindex(hor_idx)
-    fut = fut.fillna(frame[["precip_mm", "pet_mm"]].reindex(hor_idx))
+    nwp = blended_nwp(station_id, issued_at, ch=ch)
+    fut = nwp[["precip_mm", "pet_mm"]].reindex(hor_idx).ffill().bfill()
     if fut.isna().any().any():
         raise ValueError(f"weather missing for {fut.index[fut.isna().any(axis=1)].date.tolist()}")
     q = forecast_ab(frame, fit, issued_at, 14, future_weather=fut)
@@ -220,8 +234,8 @@ def outlook_90d(station_id: str, refresh: bool = False, store: bool = True,
     """90-day seasonal ESP outlook: one Timestral run per historical weather year, pooled."""
     ch = _ch()
     frame = load_frame(station_id, refresh=refresh)
-    fit = fit_target(frame, TRAIN_END, TRAIN_START)
     issued_at = _origin(frame)
+    fit = target_fit(frame, issued_at)
     hor_idx = pd.date_range(issued_at + pd.Timedelta(days=1), periods=90)
     members = esp_members(frame, issued_at, 90, years)
     member_q = [forecast_ab(frame, fit, issued_at, 90, future_weather=m) for m in members]

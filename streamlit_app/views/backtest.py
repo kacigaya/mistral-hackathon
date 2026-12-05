@@ -6,9 +6,11 @@ import altair as alt
 import live
 import pandas as pd
 import streamlit as st
-from backtest import GR6J, MAX_WINDOW_DAYS, run_from_window, skill, window_from_run
+from backtest import GR6J, MAX_WINDOW_DAYS, run_from_window, skill, window_from_run, window_label
 
 OBSERVED = "Observed"
+WINDOW_LABEL = "Backtest window"
+BAND_LABEL = "p10–p90 range (model color)"
 GR6J_LABEL = "GR6J-CemaNeige"
 TIMESTRAL_COLORS = ["#17655C", "#7B4FA0", "#2F6DB5", "#A23B72"]
 
@@ -19,23 +21,8 @@ def RenderBacktestComparison(station_id: str) -> None:
     if last_obs is None:
         st.info("No observed flow for this station yet, so there is nothing to compare.")
         return
-    run = live.latest_past_run(station_id)
-    if run:
-        default = window_from_run(*run)
-        default = (default[0], min(default[1], last_obs))
-    else:
-        default = (last_obs - timedelta(days=13), last_obs)
-
-    picked = st.date_input(
-        "Backtest window",
-        value=default,
-        max_value=last_obs,
-        key=f"bt_window_{station_id}",
-        help=f"Up to {MAX_WINDOW_DAYS} days, ending on or before the last observed day "
-        f"({last_obs:%Y-%m-%d}). Models are issued the day before the start date.",
-    )
-    if not isinstance(picked, tuple) or len(picked) != 2:
-        st.info("Pick an end date to complete the window.")
+    picked = PickWindow(station_id, last_obs)
+    if picked is None:
         return
     start, end = picked
     try:
@@ -72,6 +59,45 @@ def RenderBacktestComparison(station_id: str) -> None:
             "(GR6J gives a single trajectory, so it has no p10–p90 interval)."
         )
     RenderSkillTable(window_obs, series)
+
+
+LAST_14, LAST_30, CUSTOM = "last14", "last30", "custom"
+
+
+def PickWindow(station_id: str, last_obs) -> tuple | None:
+    """One dropdown: saved runs (instant), the last 14 or 30 observed days, or custom dates."""
+    runs = {f"{d.isoformat()}|{h}": (d, h) for d, h in live.past_runs(station_id)}
+    labels = {key: f"{window_label(*run)} · saved" for key, run in runs.items()}
+    labels |= {
+        LAST_14: f"Last 14 observed days (to {last_obs:%d %b %Y})",
+        LAST_30: f"Last 30 observed days (to {last_obs:%d %b %Y})",
+        CUSTOM: "Custom dates…",
+    }
+    choice = st.selectbox(
+        "Backtest window",
+        list(labels),
+        format_func=labels.get,
+        key=f"bt_choice_{station_id}",
+        help="Saved windows already have results and open instantly. Other windows need a run "
+        "(Timestral takes seconds, GR6J-CemaNeige up to 1.5 minutes).",
+    )
+    if choice in (LAST_14, LAST_30):
+        days = 14 if choice == LAST_14 else 30
+        return last_obs - timedelta(days=days - 1), last_obs
+    if choice != CUSTOM:
+        return window_from_run(*runs[choice])
+    picked = st.date_input(
+        "Dates",
+        value=(last_obs - timedelta(days=13), last_obs),
+        max_value=last_obs,
+        key=f"bt_window_{station_id}",
+        help=f"Up to {MAX_WINDOW_DAYS} days, ending on or before the last observed day "
+        f"({last_obs:%Y-%m-%d}). Models are issued the day before the start date.",
+    )
+    if not isinstance(picked, tuple) or len(picked) != 2:
+        st.info("Pick an end date to complete the window.")
+        return None
+    return picked
 
 
 def RenderJobs(station_id, issued_at, horizon, has_timestral: bool, has_gr6j: bool) -> None:
@@ -111,6 +137,7 @@ def _PollJobs(station_id, issued_at, horizon) -> None:
     if status is None or not status["running"]:
         live.window_runs.clear()
         live.latest_past_run.clear()
+        live.past_runs.clear()
         live.forecast_stations.clear()
         live.load.clear()
         st.rerun(scope="app")
@@ -129,10 +156,15 @@ def RenderComparisonChart(observed, timestral, gr6j, models, start, end) -> None
         ["#C2571A"] if not gr6j.empty else []
     )
     dashes = [[1, 0]] + [[6, 3]] * len(models) + ([[2, 2]] if not gr6j.empty else [])
+    # Lines: one legend for color and dash (same field and legend, so Vega-Lite merges them
+    # and each entry shows its line style). Shading: a second legend under the chart.
+    line_legend = alt.Legend(title=None, orient="top", symbolType="stroke", symbolStrokeWidth=2.5,
+                             symbolOpacity=1,
+                             labelLimit=0)
     color = alt.Color(
         "series:N",
         scale=alt.Scale(domain=domain, range=colors),
-        legend=alt.Legend(title=None, orient="top"),
+        legend=line_legend,
     )
     date = alt.X(
         "date:T", title=None, scale=alt.Scale(type="utc"), axis=alt.Axis(format="%b %d", tickCount=6)
@@ -161,13 +193,27 @@ def RenderComparisonChart(observed, timestral, gr6j, models, start, end) -> None
                 x=date,
                 y=alt.Y("p10:Q", title="River flow (m³/s)", scale=alt.Scale(zero=False)),
                 y2="p90:Q",
-                color=alt.Color("series:N", scale=alt.Scale(domain=domain, range=colors), legend=None),
+                # Same legend object as the lines: a legend=None here would hide the merged
+                # color legend of the whole layered chart.
+                color=alt.Color("series:N", scale=alt.Scale(domain=domain, range=colors),
+                                legend=line_legend),
             )
         )
+    shading = [WINDOW_LABEL] + ([BAND_LABEL] if models else [])
     window = (
-        alt.Chart(pd.DataFrame({"start": [pd.Timestamp(start)], "end": [pd.Timestamp(end)]}))
-        .mark_rect(color="#888888", opacity=0.06)
-        .encode(x=alt.X("start:T", scale=alt.Scale(type="utc")), x2="end:T")
+        alt.Chart(pd.DataFrame({"start": [pd.Timestamp(start)], "end": [pd.Timestamp(end)],
+                                "shade": [WINDOW_LABEL]}))
+        .mark_rect(opacity=0.06)
+        .encode(
+            x=alt.X("start:T", scale=alt.Scale(type="utc")),
+            x2="end:T",
+            fill=alt.Fill(
+                "shade:N",
+                scale=alt.Scale(domain=shading, range=["#888888", "#7B8794"][: len(shading)]),
+                legend=alt.Legend(title=None, orient="bottom", symbolOpacity=0.35,
+                                  symbolType="square", labelLimit=0),
+            ),
+        )
     )
     layers.append(
         alt.Chart(lines)
@@ -177,7 +223,7 @@ def RenderComparisonChart(observed, timestral, gr6j, models, start, end) -> None
             y=flow,
             color=color,
             strokeDash=alt.StrokeDash(
-                "series:N", scale=alt.Scale(domain=domain, range=dashes), legend=None
+                "series:N", scale=alt.Scale(domain=domain, range=dashes), legend=line_legend
             ),
             tooltip=[
                 alt.Tooltip("date:T", title="Date", format="%Y-%m-%d"),
@@ -194,8 +240,8 @@ def RenderComparisonChart(observed, timestral, gr6j, models, start, end) -> None
         + ("; shaded bands are Timestral p10–p90 intervals." if models else "."),
     )
     st.caption(
-        "Solid: observed. Dashed: Timestral p50 with its p10–p90 band. "
-        "Dotted: GR6J-CemaNeige. The light gray area marks the backtest window."
+        "Each Timestral band is shaded in its model's color. GR6J-CemaNeige gives a single "
+        "trajectory, so it has no band."
     )
 
 

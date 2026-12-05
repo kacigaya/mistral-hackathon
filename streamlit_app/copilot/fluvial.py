@@ -250,6 +250,7 @@ def run(
                             **evidence,
                             "specialist_reports": reports,
                             "critic": review,
+                            "drafter_proposal": proposal,
                         }
                     ),
                 },

@@ -367,6 +367,7 @@ class FluvialDraftTest(unittest.TestCase):
         self.assertEqual(decision["reasoning_effort"], "low")
         evidence = json.loads(decision["messages"][1]["content"])
         self.assertEqual(evidence["vessel"], "Freycinet (300 t)")
+        self.assertEqual(evidence["drafter_proposal"], plan)
         self.assertEqual(draft["forecast"]["steps"][0]["p10"], 2.9)
         self.assertEqual(draft["days"], days)
         self.assertEqual(draft["status"], "draft")

@@ -103,7 +103,26 @@ def RenderForecast(
         RenderFlowTable(observed + forecast)
 
 
-def RenderBacktest(backtest: list[flowRow], period: str = "a fictional period") -> None:
+def RenderForecastEvidence(data: dict, sql: str) -> None:
+    with st.expander("ClickHouse SQL and Timestral output"):
+        st.code(sql, language="sql")
+        st.caption("The forecast-server token is a bound parameter.")
+        if data.get("anomaly_model"):
+            st.caption(
+                f"Anomaly comparison · {data['anomaly_model']} issued {data['anomaly_issued_at']} · "
+                f"{data['anomaly_low_days']} days scored below −1"
+            )
+        st.dataframe(
+            [{"station_id": data.get("station_id"), "issued_at": data["issued_at"],
+              "model": data["model"], "target_date": row["date"], "p10": row["p10"],
+              "p50": row["estimate"], "p90": row["p90"]} for row in data["forecast"]],
+            hide_index=True,
+        )
+
+
+def RenderBacktest(
+    backtest: list[flowRow], period: str = "a fictional period", *, metrics: dict | None = None
+) -> None:
     st.header("How closely did the forecast match observed flow?", anchor=False)
     if not backtest:
         st.info("No observed flow yet for the forecast days, so there is nothing to compare.")
@@ -116,8 +135,11 @@ def RenderBacktest(backtest: list[flowRow], period: str = "a fictional period") 
         backtest,
         f"Observed and forecast river flow for {period}.",
     )
-    error = mean(abs(row["estimate"] - row["observed"]) for row in backtest)
-    coverage = mean(row["p10"] <= row["observed"] <= row["p90"] for row in backtest)
+    if metrics is None:
+        error = mean(abs(row["estimate"] - row["observed"]) for row in backtest)
+        coverage = mean(row["p10"] <= row["observed"] <= row["p90"] for row in backtest)
+    else:
+        error, coverage = metrics["mae"], metrics["coverage"]
     error_label = f"{error:.2f}"
     st.write(f"Mean absolute error · **{error_label} m³/s**")
     st.write(f"Observations within the p10–p90 interval · **{coverage:.0%}**")

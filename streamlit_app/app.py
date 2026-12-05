@@ -1,15 +1,17 @@
 import base64
 import json
 import os
+from datetime import date
 from pathlib import Path
 
+import incidents
 import live
 import streamlit as st
 from clickhouse_connect.driver.exceptions import ClickHouseError
 from views.backtest import RenderBacktestComparison
-from views.copilot import RenderCopilot
+from views.copilot import RenderCopilot, RenderDraft, RenderRunExtras
 from views.fluvial import RenderFluvialCopilot
-from views.forecast import RenderBacktest, RenderForecast
+from views.forecast import RenderBacktest, RenderForecast, RenderForecastEvidence
 from views.map import get_station_meta, load_france_stations, render_france_map
 
 APP_DIR = Path(__file__).parent
@@ -24,7 +26,7 @@ st.set_page_config(
 with st.sidebar:
     source = st.segmented_control(
         "Data source",
-        ["Sample", "ClickHouse"],
+        ["Sample", "ClickHouse", "Replay"],
         default="Sample",
         required=True,
         key="source",
@@ -73,6 +75,27 @@ except (OSError, ValueError):
     st.stop()
 
 _render_brand_header()
+
+if source == "Replay":
+    try:
+        replay = json.loads((sample_path.parent / "replay.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st.error("The captured demo run could not be loaded.")
+        st.stop()
+    st.title(replay["station_name"], anchor=False)
+    st.caption(f"Offline replay · {replay['model']} issued {replay['issued_at']}")
+    bulletin, backtest = st.tabs(["Bulletin", "Backtest"])
+    with bulletin:
+        st.info("Simulated low-flow drill with captured ClickHouse forecasts and agent responses.")
+        RenderForecast(replay["observed"], replay["forecast"], None, replay["anomaly_score"], live=True)
+        RenderForecastEvidence(replay, replay["forecast_sql"])
+        RenderDraft(replay["draft"])
+        RenderRunExtras(replay["draft"])
+        st.caption("Captured decision status · Awaiting review")
+    with backtest:
+        RenderBacktest(replay["backtest"], f"the Timestral run issued {replay['backtest_issued_at']}",
+                       metrics=replay["backtest_metrics"])
+    st.stop()
 
 catalog = load_france_stations()
 stations = dict(zip(catalog["station_id"], catalog["name"]))
@@ -147,6 +170,8 @@ else:
 
     bulletin, backtest = st.tabs(["Bulletin", "Backtest"])
     with bulletin:
+        q20 = float(meta["q20_m3_s"]) if meta else float(sample["threshold"])
+        incident = incidents.low_flow(data["forecast"], q20, date.today()) if live_source else None
         RenderForecast(
             data["observed"],
             data["forecast"],
@@ -154,6 +179,8 @@ else:
             data["anomaly_score"],
             live=live_source,
         )
+        if live_source:
+            RenderForecastEvidence(data, live.forecast_sql())
         sector = (
             st.segmented_control(
                 "Copilot mode",
@@ -165,23 +192,26 @@ else:
             or "Irrigation (Farm)"
         )
         if sector == "Fluvial Transport (Barges)":
-            q20_val = float(meta["q20_m3_s"]) if meta else float(sample["threshold"])
             RenderFluvialCopilot(
                 station_id,
                 meta["name"] if meta else "Selected river",
                 data["forecast"],
-                q20_val,
+                q20,
                 live_source=live_source,
+                incident=incident,
             )
         else:
-            RenderCopilot(sample, farmer, station_id, stations.get(station_id), live_source=live_source)
+            RenderCopilot(sample, farmer, station_id, stations.get(station_id),
+                          live_source=live_source, incident=incident)
     with backtest:
         if live_source and station_id:
             try:
                 if live.benchmarks_available():
                     RenderBacktestComparison(station_id)
                 else:
-                    RenderBacktest(data["backtest"], f"the Timestral run issued {data['issued_at']}")
+                    issued = data.get("backtest_issued_at") or data["issued_at"]
+                    RenderBacktest(data["backtest"], f"the Timestral run issued {issued}",
+                                   metrics=data.get("backtest_metrics"))
             except (ClickHouseError, OSError):
                 st.error("Could not load the backtest from ClickHouse. Try again.")
         else:

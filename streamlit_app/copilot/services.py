@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 from langfuse import Langfuse
 from mistralai.client import Mistral
 
+from copilot import telemetry
+
 load_dotenv()
 
 LIVE_SETTINGS = (
@@ -49,6 +51,7 @@ def query(sql: str, parameters: dict[str, Any]) -> list[dict[str, Any]]:
     ) as span:
         rows = list(clickhouse().query(sql, parameters=parameters).named_results())
         span.update(output={"rows": len(rows)})
+    telemetry.record_query(sql, parameters, len(rows))
     return rows
 
 

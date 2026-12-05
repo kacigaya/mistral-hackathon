@@ -12,6 +12,7 @@ from clickhouse_connect.driver.exceptions import ClickHouseError
 import copilot.fluvial as fluvial
 from copilot import agent, services
 from copilot.tools import ToolError
+from views.copilot import RenderFlowSummary, RenderIncidentTrigger, RenderRunExtras
 from views.review import LoadLatestDraft, RenderHumanReview
 
 
@@ -191,6 +192,7 @@ def RenderFluvialCopilot(
     q20_m3_s: float,
     *,
     live_source: bool,
+    incident: dict | None = None,
 ) -> None:
     """Render the plain-language day-by-day Fluvial Transport plan card (PR #7 style)."""
     with st.container(border=True):
@@ -216,13 +218,16 @@ def RenderFluvialCopilot(
             can_draft = services.live()
             if not can_draft:
                 st.info("Set MISTRAL_API_KEY to generate new drafts. You can still load a saved draft.")
-            if st.button("Draft a transport plan", type="primary", key="draft_fluvial_plan", disabled=not can_draft):
+            requested = st.button("Draft a transport plan", type="primary", key="draft_fluvial_plan", disabled=not can_draft)
+            trigger = RenderIncidentTrigger(incident, can_draft, "fluvial")
+            if requested or trigger:
                 with st.spinner("Mistral Large 4 is drafting the transport plan…"):
                     try:
                         st.session_state["fluvial_draft"] = fluvial.run(
-                            station_id, chosen_vessel, VESSEL_CLASSES[chosen_vessel].label, q20_m3_s
+                            station_id, chosen_vessel, VESSEL_CLASSES[chosen_vessel].label, q20_m3_s,
+                            **({"incident": trigger} if trigger else {}),
                         )
-                    except ToolError as error:
+                    except (ToolError, agent.CopilotError) as error:
                         st.error(str(error))
                     except ClickHouseError:
                         st.error("ClickHouse could not read the forecast or save the draft. Try again.")
@@ -283,6 +288,7 @@ def RenderFluvialCopilot(
         )
 
         st.markdown(fplan["summary"])
+        RenderFlowSummary(forecast_rows)
 
         st.table(
             {
@@ -292,12 +298,13 @@ def RenderFluvialCopilot(
                 "Draft estimate": [f"{r['safe_draft_cm']} cm" for r in fplan["schedule"]],
                 "Load estimate": [f"{r['max_load_pct']}% ({r['max_tonnes']:,} t)" for r in fplan["schedule"]],
                 "High-water screen": [r["bridge_clearance"] for r in fplan["schedule"]],
+                "Likely flow (m³/s)": [f"{r['estimate_m3_s']:.2f}" for r in fplan["schedule"]],
                 "River flow (m³/s)": [r["flow_range"] for r in fplan["schedule"]],
             },
             hide_index=True,
-            alt="Daily dispatch checks, flow-based draft and load estimates, and the likely river flow range.",
+            alt="Daily dispatch checks, flow-based draft and load estimates, the middle forecast, and the likely river flow range.",
         )
-        st.caption("River flow shows the likely range, from low to high.")
+        st.caption("Likely flow is the middle of the forecast. The range shows low to high.")
 
         dispatch = pd.DataFrame(fplan["schedule"]).rename(columns={
             "safe_draft_cm": "estimated_draft_cm",
@@ -317,12 +324,14 @@ def RenderFluvialCopilot(
                 {
                     "Date": [r["date"] for r in fplan["schedule"]],
                     "p10 (m³/s)": [r["p10_m3_s"] for r in fplan["schedule"]],
+                    "p50 (m³/s)": [r["estimate_m3_s"] for r in fplan["schedule"]],
                     "p90 (m³/s)": [r["p90_m3_s"] for r in fplan["schedule"]],
                 },
                 hide_index=True,
                 alt="Lower and upper river flow forecasts for each day in the plan.",
             )
         if draft:
+            RenderRunExtras(draft)
             RenderHumanReview(draft)
         elif not live_source:
             RenderHumanReview(sample_key=f"sample_fluvial_review_{sid_key}_{chosen_vessel}")

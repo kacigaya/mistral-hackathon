@@ -2,14 +2,34 @@
 
 ## Demo
 
-Use one river to show a 14-day flow forecast with daily p10 and p90 bounds, an anomaly score, and a water-saving plan for a farmer. Save the 90-day forecast, the map of all 654 rivers, and the full benchmark for later.
+Use L’Ill at Altkirch to show how a low-flow incident changes a farm irrigation or barge transport plan. The offline replay uses public gauge observations and recorded agent output. Run the same workflow in ClickHouse mode when the services are available.
+
+| Time | Demo step | What to show |
+| --- | --- | --- |
+| 0:00–0:45 | 1. Trigger | Open the station and launch the copilot from the incident control. If no forecast step crosses Q20, use the simulated low-flow drill. |
+| 0:45–1:30 | 2. Delegate | Show the Mistral Large 4 execution plan and the Data, Forecast & Anomaly, Critic, and Drafter handoffs. Explain which decision needs a human. |
+| 1:30–2:30 | 3. Forecast | Open SQL and forecast evidence. Show the ClickHouse `INSERT … FROM url()`, a Timestral-28M row, and the backtest with MAE and interval coverage. |
+| 2:30–3:45 | 4. Prescribe | Show the daily action, expected flow, and low and high bounds. Ask the designated reviewer for a decision on the live draft. |
+| 3:45–5:00 | 5. Inspect | Open the Langfuse trace and show the agent spans, evaluations, latency, tokens, and estimated cost. |
+
+Keep a completed run open before the demo. Select **Replay** if the live services are slow. The saved backtest predicts November 21–December 4, 2026 using only flow through November 20. ClickHouse computed a mean absolute error of 1.18 m³/s and 71% coverage over 14 days. The fictional Sample remains available to demonstrate a review without credentials.
+
+## Judging evidence
+
+| Criterion | Evidence |
+| --- | --- |
+| Multi-agent design (25 points) | A structured plan, four role-specific handoffs, a critic before the draft, and the orchestrator’s final decision. |
+| Observability and evaluation (20 points) | A trace link, nested tool and SQL spans, rule and judge scores, token usage, run time, and cost. |
+| Forecasting and ClickHouse | Zero-shot Timestral-28M from ClickHouse SQL, daily p10/p50/p90, scored anomalies, and a held-out forecast window. |
+| Decision and human control | An incident launches a sector-specific draft. Only the designated reviewer can save a live approval or rejection. |
+| Demo readiness | A five-minute flow, an offline replay, and a fictional sample. |
 
 ## Four roles
 
-1. **P1 · Data.** Set up ClickHouse Cloud. Agree on a shared schema for observations, forecasts, anomaly scores, and agent outputs. Load the pilot river's data and share a local sample so everyone can start in parallel.
-2. **P2 · Forecasting.** Download the 837 MB Timestral-209M weights at setup. First, verify zero-shot CPU inference from ClickHouse SQL. Use Timestral for every forecast and anomaly score. Backtest one past period using only data available at the forecast date. Report mean absolute error and the share of observations within p10–p90.
-3. **P3 · Copilot.** Use Mistral Large 4 to orchestrate a plain-language plan that avoids extra water withdrawals. Trace every prompt, tool call, and SQL query in Langfuse. Record evaluation scores there. For Rule 5, have a designated teammate approve or reject the draft before showing it as approved. Store the decision in ClickHouse.
-4. **P4 · Demo.** Build the Streamlit forecast, copilot, and backtest views against the shared sample. Connect them to ClickHouse. Cache one completed run for an offline replay and rehearse a three-minute pitch.
+1. **Data.** Load public station observations into ClickHouse and check the source dates.
+2. **Forecasting.** Download Timestral-28M and verify zero-shot CPU inference from ClickHouse SQL. Run a historical forecast before the evaluation window. Report MAE and the share of observations within p10–p90.
+3. **Copilot.** Run each role and record the results in Langfuse. Ask the designated teammate to review the saved draft.
+4. **Demo.** Verify ClickHouse and replay modes. Rehearse the five-minute sequence.
 
 ## Data and references
 

@@ -13,7 +13,7 @@ os.environ.update(
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "streamlit_app"))
 
-from copilot import agent, fluvial, services, tools
+from copilot import agent, fluvial, services, specialists, telemetry, tools
 
 FORECAST_ROWS = [
     {
@@ -22,7 +22,7 @@ FORECAST_ROWS = [
         "p10": 2.9,
         "p50": 3.1,
         "p90": 3.4,
-        "model": "timestral-209m",
+        "model": "timestral-28m",
     },
     {
         "issued_at": "2025-08-07",
@@ -30,7 +30,7 @@ FORECAST_ROWS = [
         "p10": 2.7,
         "p50": 3.0,
         "p90": 3.3,
-        "model": "timestral-209m",
+        "model": "timestral-28m",
     },
 ]
 PLAN = {
@@ -76,6 +76,40 @@ def response(content="", calls=()):
         choices=[SimpleNamespace(message=message)],
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
     )
+
+
+def test_specialist_dispatches_only_its_assigned_tools():
+    with patch.object(specialists, "complete", side_effect=[
+        {"tool_calls": [
+            {"id": "a", "function": {"name": "get_forecast", "arguments": "{}"}},
+            {"id": "b", "function": {"name": "get_water_restrictions", "arguments": "{}"}},
+        ]},
+        {"tool_calls": [{"id": "c", "function": {
+            "name": specialists.SUBMIT, "arguments": '{"findings": "Low flow", "risks": []}',
+        }}]},
+    ]), patch.object(tools, "dispatch", return_value={"steps": FORECAST_ROWS}) as dispatch:
+        report, results = specialists.run(
+            "Forecast & Anomaly", "Read the forecast.", ("get_forecast",),
+            "A105003001", telemetry.RunTracker(),
+        )
+    dispatch.assert_called_once_with("get_forecast", {}, "A105003001")
+    assert report["findings"] == "Low flow"
+    assert list(results) == ["get_forecast"]
+
+
+def test_telemetry_estimates_cost_and_uses_langfuse_link():
+    tracker = telemetry.RunTracker()
+    tracker.add_usage("mistral-large-4-0", 100, 25)
+    tracker.add_usage("mistral-small-latest", 100, 31)
+    metrics = tracker.metrics()
+    assert metrics["input_tokens"] == 200
+    assert metrics["output_tokens"] == 56
+    assert metrics["cost_usd"] == 0.000156
+    assert metrics["latency_s"] >= 0
+    url = "https://cloud.langfuse.com/project/demo/traces/trace-id"
+    with patch.object(services.tracer, "get_trace_url", return_value=url) as link:
+        assert telemetry.trace_url("trace-id") == url
+    link.assert_called_once_with(trace_id="trace-id")
 
 
 class toolDispatchTest(unittest.TestCase):
@@ -139,14 +173,23 @@ class toolDispatchTest(unittest.TestCase):
 
 
 class agentTest(unittest.TestCase):
+    @patch("copilot.specialists.run", return_value=({"findings": "Low flow.", "risks": []}, {}))
     @patch("copilot.tools.fetch_json", return_value=[])
     @patch("copilot.tools.station_location", return_value={"lat": 45.7, "lon": 4.8})
     @patch("copilot.services.query", return_value=[])
     @patch("copilot.services.clickhouse")
     @patch("copilot.tools.query", return_value=FORECAST_ROWS)
     @patch("copilot.services.mistral")
-    def testDraftStaysPendingWithoutReviewer(self, mistral, _, clickhouse, *__):
+    def testDraftStaysPendingWithoutReviewer(self, mistral, _, clickhouse, _decision, _location, _http, delegate):
         mistral.return_value.chat.complete.side_effect = [
+            response(content=[
+                SimpleNamespace(type="thinking"),
+                SimpleNamespace(type="text", text=json.dumps({
+                    "specialists": list(agent.SPECIALISTS), "focus": "Low flow.",
+                })),
+            ]),
+            response(content=json.dumps({"concerns": ["Low flow."], "focus": "Check flow."})),
+            response(content=json.dumps(PLAN)),
             response(
                 calls=[
                     ("call-1", "get_forecast", "{}"),
@@ -158,7 +201,18 @@ class agentTest(unittest.TestCase):
         ]
         draft = agent.run("A105003001", {"crop": "Vegetables"})
 
-        messages = mistral.return_value.chat.complete.call_args_list[1].kwargs[
+        requested = [call.args[0] for call in delegate.call_args_list]
+        self.assertEqual(requested, ["Data", "Forecast & Anomaly"])
+        workflow = [entry["name"] for entry in draft["workflow"]]
+        self.assertLess(workflow.index("Critic"), workflow.index("Drafter"))
+        self.assertLess(workflow.index("Drafter"), workflow.index("Final decision"))
+        self.assertEqual(draft["forecast_model"], "timestral-28m")
+        self.assertEqual(draft["execution_plan"]["focus"], "Low flow.")
+        self.assertEqual(draft["metrics"]["input_tokens"], 6)
+        self.assertGreater(draft["metrics"]["cost_usd"], 0)
+        self.assertEqual(draft["evaluations"]["judge_clarity"], 0.8)
+
+        messages = mistral.return_value.chat.complete.call_args_list[-2].kwargs[
             "messages"
         ]
         self.assertEqual(
@@ -272,11 +326,12 @@ class SavedDraftTest(unittest.TestCase):
 
 
 class FluvialDraftTest(unittest.TestCase):
+    @patch("copilot.specialists.run", return_value=({"findings": "Check depth.", "risks": []}, {}))
     @patch("copilot.agent.MODEL", "mistral-large-4-0")
     @patch("copilot.services.save_output")
     @patch("copilot.tools.query", return_value=FORECAST_ROWS)
     @patch("copilot.services.mistral")
-    def testDraftUsesStationForecastAndStaysPending(self, mistral, query, save_output):
+    def testDraftUsesStationForecastAndStaysPending(self, mistral, query, save_output, delegate):
         days = [
             {"date": row["date"], "action": "check_depth", "advice": "Check channel depth."}
             for row in FORECAST_ROWS
@@ -284,19 +339,33 @@ class FluvialDraftTest(unittest.TestCase):
         plan = {"summary": "Check depths before dispatch.", "days": days}
         complete = mistral.return_value.chat.complete
         gateway_error = agent.MistralError("Gateway error", Response(520))
+        planning = response(content=json.dumps(
+            {"specialists": list(fluvial.SPECIALISTS)[:2], "focus": "Check depth."}
+        ))
+        critique = response(content=json.dumps({"concerns": ["Check depth."], "focus": "Check depth."}))
+        proposal = response(content=json.dumps(plan))
+        verdict = {"groundedness": 1, "clarity": 0.8, "respects_limits": 1, "reason": "Matches."}
         complete.side_effect = [
+            planning,
+            critique,
+            proposal,
             gateway_error,
             response(calls=[("call-1", "submit_plan", json.dumps(plan))]),
+            response(content=json.dumps(verdict)),
         ]
 
         draft = fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
 
         self.assertEqual(query.call_args.args[1], {"station_id": "A105003001"})
-        self.assertEqual(complete.call_count, 2)
+        self.assertEqual(complete.call_count, 6)
+        self.assertTrue(delegate.called)
+        self.assertEqual(draft["judge"], verdict)
+        self.assertEqual(draft["evaluations"]["judge_respects_limits"], 1)
         save_output.assert_called_once()
-        self.assertEqual(complete.call_args.kwargs["model"], agent.MODEL)
-        self.assertEqual(complete.call_args.kwargs["reasoning_effort"], "low")
-        evidence = json.loads(complete.call_args.kwargs["messages"][1]["content"])
+        decision = complete.call_args_list[-2].kwargs
+        self.assertEqual(decision["model"], agent.MODEL)
+        self.assertEqual(decision["reasoning_effort"], "low")
+        evidence = json.loads(decision["messages"][1]["content"])
         self.assertEqual(evidence["vessel"], "Freycinet (300 t)")
         self.assertEqual(draft["forecast"]["steps"][0]["p10"], 2.9)
         self.assertEqual(draft["days"], days)
@@ -309,17 +378,17 @@ class FluvialDraftTest(unittest.TestCase):
         for error, attempts in ((gateway_error, 2), (agent.MistralError("Unauthorized", Response(401)), 1)):
             with self.subTest(status=error.status_code):
                 complete.reset_mock()
-                complete.side_effect = error
+                complete.side_effect = [planning, critique, proposal, *([error] * attempts)]
                 with self.assertRaises(agent.MistralError):
                     fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
-                self.assertEqual(complete.call_count, attempts)
+                self.assertEqual(complete.call_count, attempts + 3)
                 save_output.assert_not_called()
         complete.side_effect = None
         for invalid_days in ([days[0], days[0]], [{**days[0], "action": "sail"}, days[1]]):
             with self.subTest(days=invalid_days):
-                complete.return_value = response(calls=[
+                complete.side_effect = [planning, critique, proposal, response(calls=[
                     ("call-2", "submit_plan", json.dumps({**plan, "days": invalid_days}))
-                ])
+                ])]
                 with self.assertRaises(tools.ToolError):
                     fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
         save_output.assert_not_called()

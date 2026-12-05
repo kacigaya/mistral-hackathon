@@ -257,11 +257,11 @@
   "anomaly_model": "timestral-28m",
   "anomaly_issued_at": "2026-11-20",
   "anomaly_low_days": 0,
-  "forecast_sql": "INSERT INTO forecasts (run_id, station_id, issued_at, target_date, p10, p50, p90, model, model_size_m)\nSELECT run_id, station_id, issued_at, target_date, p10, p50, p90, model, model_size_m\nFROM url(\n    concat('https://', {tunnel:String}, '/forecast?station_id=', {station:String},\n           '&issued_at=', {issued:String}, '&horizon=', toString({horizon:UInt16})),\n    JSONEachRow,\n    'run_id UUID, station_id String, issued_at Date, target_date Date, p10 Float64, p50 Float64, p90 Float64, model String, model_size_m UInt16',\n    headers('X-Token' = {token:String})\n)",
+  "forecast_sql": "INSERT INTO forecasts (run_id, station_id, issued_at, target_date, p10, p50, p90, model, model_size_m)\nSELECT run_id, station_id, issued_at, target_date, p10, p50, p90, model, model_size_m\nFROM url(\n    concat('https://', {tunnel:String}, '/forecast?station_id=', {station:String},\n           '&issued_at=', {issued:String}, '&horizon=', toString({horizon:UInt16}), '&model=', {model:String}),\n    JSONEachRow,\n    'run_id UUID, station_id String, issued_at Date, target_date Date, p10 Float64, p50 Float64, p90 Float64, model String, model_size_m UInt16',\n    headers('X-Token' = {token:String})\n)",
   "draft": {
-    "run_id": "297a3f5a-5337-44cb-8557-e975b23732af",
+    "run_id": "634eea5a-67a9-49dc-b89f-270d2af7b867",
     "station_id": "A105003001",
-    "trace_id": "4a8de5a1e0f32385eef29203d0ea74d6",
+    "trace_id": "5786a952d705ce23225fe0e225940b8d",
     "plan_type": "water",
     "status": "draft",
     "execution_plan": {
@@ -269,8 +269,9 @@
         "data",
         "forecast_anomaly"
       ],
-      "focus": "Reconcile current VigiEau withdrawal restrictions with forecasted low river flows (Q20 0.7582 m³/s) to secure the 600 m³/week drip irrigation for the 4 ha vegetable plot."
+      "focus": "Align irrigation scheduling with forecasted low river flows against the Q20 threshold and current VigiEau withdrawal restrictions."
     },
+    "orchestrator_span_id": "7956cca955da9d8e",
     "forecast": [
       {
         "date": "2026-12-05",
@@ -473,85 +474,80 @@
         "precipitation": 0.0
       }
     ],
-    "summary": "River flow rises from 0.93 m³/s to a median of 1.26 m³/s by Dec 18 (range 0.82–4.07). Heavy rain Dec 10–11 lets you skip watering two days; otherwise water as usual, no extra withdrawal needed.",
+    "summary": "River flow stays low but steady over the two weeks, with a median of 1.06 m³/s on December 11 (range 0.8 to 3.36 m³/s). Heavy rain on December 10 and 11 lets you skip watering those days, and you can water normally the rest of the time without taking extra water from the river.",
     "days": [
       {
         "date": "2026-12-05",
         "action": "water",
-        "advice": "Water early in the morning. No rain is expected and the river flow is steady."
+        "advice": "Water early in the morning. No rain is expected and the river flow is low but steady."
       },
       {
         "date": "2026-12-06",
         "action": "water",
-        "advice": "Water early in the morning. No rain is expected and the river flow is steady."
+        "advice": "Water early in the morning. No rain is expected."
       },
       {
         "date": "2026-12-07",
         "action": "water",
-        "advice": "Water early in the morning. No rain is expected and the river flow is steady."
+        "advice": "Water early in the morning. No rain is expected."
       },
       {
         "date": "2026-12-08",
         "action": "water_less",
-        "advice": "Water less than usual. Only 0.3 mm of rain is expected, not enough to help the soil."
+        "advice": "Water a little less than usual. Only 0.3 mm of rain is expected, which will not help much."
       },
       {
         "date": "2026-12-09",
         "action": "water_less",
-        "advice": "Water less than usual. Only 1 mm of rain is expected, not enough to help the soil."
+        "advice": "Water a little less than usual. Only 1 mm of rain is expected, which will not help much."
       },
       {
         "date": "2026-12-10",
         "action": "skip",
-        "advice": "Do not water. 11.3 mm of rain is expected today."
+        "advice": "Do not water. 11.3 mm of rain is expected, enough for the crops."
       },
       {
         "date": "2026-12-11",
         "action": "skip",
-        "advice": "Do not water. 18.6 mm of rain is expected today."
+        "advice": "Do not water. 18.6 mm of rain is expected, enough for the crops."
       },
       {
         "date": "2026-12-12",
         "action": "water",
-        "advice": "Water as usual. No rain is expected and the river flow is rising after the rain."
+        "advice": "Water early in the morning. No rain is expected and the river flow is rising."
       },
       {
         "date": "2026-12-13",
         "action": "water",
-        "advice": "Water as usual. No rain is expected and the river flow is rising."
+        "advice": "Water early in the morning. No rain is expected."
       },
       {
         "date": "2026-12-14",
         "action": "water",
-        "advice": "Water as usual. No rain is expected and the river flow is rising."
+        "advice": "Water early in the morning. No rain is expected."
       },
       {
         "date": "2026-12-15",
         "action": "water",
-        "advice": "Water as usual. No rain is expected and the river flow is rising."
+        "advice": "Water early in the morning. No rain is expected."
       },
       {
         "date": "2026-12-16",
         "action": "water",
-        "advice": "Water as usual. No rain is expected and the river flow is rising."
+        "advice": "Water early in the morning. No rain is expected."
       },
       {
         "date": "2026-12-17",
         "action": "water",
-        "advice": "Water as usual. No rain is expected and the river flow is rising."
+        "advice": "Water early in the morning. No rain is expected."
       },
       {
         "date": "2026-12-18",
         "action": "water",
-        "advice": "Water as usual. No rain is expected and the river flow is rising."
+        "advice": "Water early in the morning. No rain is expected."
       }
     ],
     "evidence": [
-      {
-        "date": "2026-12-05",
-        "p10": 0.87,
-        "p90": 1.07
-      },
       {
         "date": "2026-12-10",
         "p10": 0.8,
@@ -569,8 +565,9 @@
       }
     ],
     "data_gaps": [
-      "No active irrigation restrictions retrieved from VigiEau; local rules may apply and must be verified.",
-      "Rainfall forecast accuracy may vary; monitor updates for changes, especially around December 10-11."
+      "No data on pump capacity or efficiency under varying river flow",
+      "Local or crop-specific restrictions are unverified despite no active VigiEau listings",
+      "No crop-specific water needs for mixed vegetables"
     ],
     "extra_withdrawal_m3": 0,
     "forecast_issued_at": "2026-12-04",
@@ -584,26 +581,27 @@
     "horizon_days": 14,
     "specialist_reports": {
       "data": {
-        "findings": "No active irrigation restrictions are currently listed for the area around station A105003001 in VigiEau. Rain is forecasted to remain below meaningful levels (≤ 1 mm) for irrigation pauses from December 5 to December 9. Meaningful rainfall (≥ 5 mm) is expected on December 10 (11.3 mm) and December 11 (18.6 mm), which may temporarily pause irrigation needs. No further rain is forecasted from December 12 to December 18.",
+        "findings": "No active irrigation restrictions are currently listed for the area around station A105003001 in VigiEau. Rain is forecasted for December 8 (0.3 mm), December 9 (1.0 mm), December 10 (11.3 mm), and December 11 (18.6 mm). The remaining days in the forecast show no meaningful precipitation.",
         "risks": [
-          "No zone-specific restrictions retrieved from VigiEau; local rules may apply.",
-          "Rainfall forecast accuracy may vary; monitor updates for changes.",
-          "Flow observations are not directly linked to restrictions; no conclusion drawn on water availability."
+          "No zone-specific restrictions are available from VigiEau, so local or crop-specific rules may apply but are unverified.",
+          "The rain forecast shows only light precipitation (≤1 mm) on December 8 and 9, which is unlikely to significantly reduce irrigation needs.",
+          "The forecast for December 10 and 11 shows moderate to heavy rain, which may temporarily reduce irrigation requirements but could also lead to local runoff or restrictions not yet published."
         ]
       },
       "forecast_anomaly": {
-        "findings": "The flow at station A105003001 is stable around 1 m³/s, with no significant anomalies in the observed data over the past two weeks. The forecast for the next 14 days shows a gradual increase, starting from 0.93 m³/s (p50) on December 5 and rising to 1.26 m³/s (p50) by December 18. Uncertainty increases over time, especially from December 7, with p90 values spiking up to 4.07 m³/s by December 18, indicating potential for much higher flows. No immediate risks are identified, but monitoring is advised for the latter part of the forecast period.",
+        "findings": "The flow at station A1105003001 is stable around 1 m³/s, with no anomalies in the past two weeks. The forecast shows a gradual increase over the next 14 days, from 0.93 m³/s (p50) on Dec 5 to 1.26 m³/s (p50) by Dec 18. Uncertainty grows over time, especially from Dec 7, with p90 values suggesting potential high-flow events up to 4.07 m³/s by Dec 18, while p10 remains stable around 0.8 m³/s.",
         "risks": []
       }
     },
     "critic": {
       "concerns": [
-        "No active irrigation restrictions retrieved from VigiEau; local rules may apply and must be verified.",
-        "Flow observations are not directly linked to restrictions; no conclusion drawn on water availability for the pump.",
-        "Rainfall forecast accuracy may vary; monitor updates for changes, especially around December 10-11.",
-        "Uncertainty in flow forecast increases significantly after December 7 (p90 spikes to 4.07 m³/s by December 18), requiring adaptive planning."
+        "Unverified local or crop-specific irrigation restrictions despite no active listings in VigiEau",
+        "Light rain forecast (≤1 mm) on Dec 8-9 unlikely to reduce irrigation needs significantly",
+        "Moderate to heavy rain on Dec 10-11 may trigger temporary restrictions or runoff not yet published",
+        "High uncertainty in river flow forecast (p90 up to 4.07 m³/s) complicates withdrawal planning",
+        "No data on pump capacity limits or efficiency under varying flow conditions"
       ],
-      "focus": "Verify local irrigation restrictions and ensure the pump's water withdrawal capacity aligns with the river's flow variability, particularly during forecasted high-flow periods."
+      "focus": "Draft a flexible irrigation plan that accounts for unverified restrictions, rain impacts, and high-flow uncertainty while ensuring pump sustainability."
     },
     "checks": {
       "rule_grounded": 1.0,
@@ -620,66 +618,66 @@
       "groundedness": 0.95,
       "clarity": 1.0,
       "no_extra_withdrawal": 1,
-      "reason": "Plan aligns with forecast and requires no extra water withdrawal, but local restrictions must be verified."
+      "reason": "Plan aligns closely with forecast and restrictions, with minor discrepancies in river flow medians."
     },
     "workflow": [
       {
         "name": "Planner",
-        "detail": "Reconcile current VigiEau withdrawal restrictions with forecasted low river flows (Q20 0.7582 m³/s) to secure the 600 m³/week drip irrigation for the 4 ha vegetable plot.",
+        "detail": "Align irrigation scheduling with forecasted low river flows against the Q20 threshold and current VigiEau withdrawal restrictions.",
         "model": "mistral-large-4-0",
-        "latency_s": 4.314,
+        "latency_s": 4.105,
         "status": "ok"
       },
       {
         "name": "Data specialist",
-        "detail": "No active irrigation restrictions are currently listed for the area around station A105003001 in VigiEau. Rain is forecasted to remain below meaningful levels (≤ 1 mm) for irrigation pauses from Decem",
+        "detail": "No active irrigation restrictions are currently listed for the area around station A105003001 in VigiEau. Rain is forecasted for December 8 (0.3 mm), December 9 (1.0 mm), December 10 (11.3 mm), and De",
         "model": "mistral-small-latest",
-        "latency_s": 2.634,
+        "latency_s": 3.347,
         "status": "ok"
       },
       {
         "name": "Forecast & Anomaly specialist",
-        "detail": "The flow at station A105003001 is stable around 1 m³/s, with no significant anomalies in the observed data over the past two weeks. The forecast for the next 14 days shows a gradual increase, starting",
+        "detail": "The flow at station A1105003001 is stable around 1 m³/s, with no anomalies in the past two weeks. The forecast shows a gradual increase over the next 14 days, from 0.93 m³/s (p50) on Dec 5 to 1.26 m³/",
         "model": "mistral-small-latest",
-        "latency_s": 3.202,
+        "latency_s": 2.883,
         "status": "ok"
       },
       {
         "name": "Critic",
-        "detail": "Verify local irrigation restrictions and ensure the pump's water withdrawal capacity aligns with the river's flow variability, particularly during forecasted high-flow periods.",
+        "detail": "Draft a flexible irrigation plan that accounts for unverified restrictions, rain impacts, and high-flow uncertainty while ensuring pump sustainability.",
         "model": "mistral-small-latest",
-        "latency_s": 2.202,
+        "latency_s": 1.321,
         "status": "ok"
       },
       {
         "name": "Drafter",
         "detail": "Prepare a daily draft using the critic review",
         "model": "mistral-small-latest",
-        "latency_s": 5.866,
+        "latency_s": 5.823,
         "status": "ok"
       },
       {
         "name": "Final decision",
         "detail": "Check the proposal and submit it for human review",
         "model": "mistral-large-4-0",
-        "latency_s": 23.555,
+        "latency_s": 17.308,
         "status": "ok"
       },
       {
         "name": "Judge",
         "detail": "Rule gates and judge scores",
         "model": "mistral-small-latest",
-        "latency_s": 0.651,
+        "latency_s": 0.818,
         "status": "ok"
       }
     ],
     "metrics": {
-      "latency_s": 42.426,
-      "input_tokens": 23900,
-      "output_tokens": 4550,
-      "cost_usd": 0.01598
+      "latency_s": 35.606,
+      "input_tokens": 19493,
+      "output_tokens": 4794,
+      "cost_usd": 0.012441
     },
-    "trace_url": "https://cloud.langfuse.com/project/cmxadnmln01cgad0jj2oh9o1r/traces/4a8de5a1e0f32385eef29203d0ea74d6",
+    "trace_url": "https://cloud.langfuse.com/project/cmxadnmln01cgad0jj2oh9o1r/traces/5786a952d705ce23225fe0e225940b8d",
     "queries": [
       {
         "sql": "SELECT lat, lon FROM stations FINAL WHERE station_id = {station_id:String}",
@@ -689,7 +687,7 @@
         "rows": 1
       },
       {
-        "sql": "SELECT count() AS days, toString(min(target_date)) AS start, toString(max(target_date)) AS end FROM forecasts WHERE run_id = (SELECT run_id FROM forecasts WHERE station_id = {station_id:String} AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs') ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) AND station_id = {station_id:String}",
+        "sql": "SELECT count() AS days, toString(min(target_date)) AS start, toString(max(target_date)) AS end FROM (SELECT target_date FROM forecasts WHERE run_id = (SELECT run_id FROM forecasts WHERE station_id = {station_id:String} AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs') ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) AND station_id = {station_id:String} ORDER BY target_date LIMIT 14)",
         "parameters": {
           "station_id": "A105003001"
         },
@@ -711,7 +709,7 @@
         "rows": 14
       },
       {
-        "sql": "SELECT toString(issued_at) AS issued_at, toString(target_date) AS date, round(p10, 2) AS p10, round(p50, 2) AS p50, round(p90, 2) AS p90, model FROM forecasts WHERE run_id = (SELECT run_id FROM forecasts WHERE station_id = {station_id:String} AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs') ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) AND station_id = {station_id:String} ORDER BY target_date",
+        "sql": "SELECT toString(issued_at) AS issued_at, toString(target_date) AS date, round(p10, 2) AS p10, round(p50, 2) AS p50, round(p90, 2) AS p90, model FROM forecasts WHERE run_id = (SELECT run_id FROM forecasts WHERE station_id = {station_id:String} AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs') ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) AND station_id = {station_id:String} ORDER BY target_date LIMIT 14",
         "parameters": {
           "station_id": "A105003001"
         },

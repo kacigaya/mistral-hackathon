@@ -32,7 +32,19 @@ FORECAST_ROWS = [
     },
 ]
 PLAN = {
-    "steps": ["Water at night.", "Skip the plots with moist soil."],
+    "summary": "The river stays low. Keep your usual water.",
+    "days": [
+        {
+            "date": "2025-08-08",
+            "action": "water",
+            "advice": "You can water early. No rain is expected.",
+        },
+        {
+            "date": "2025-08-09",
+            "action": "skip",
+            "advice": "Do not water. Rain is expected.",
+        },
+    ],
     "evidence": [{"date": "2025-08-09", "p10": 2.7, "p90": 3.3}],
     "data_gaps": [],
     "extra_withdrawal_m3": 0,
@@ -98,6 +110,31 @@ class toolDispatchTest(unittest.TestCase):
             tools.dispatch("get_forecast", {}, "A105003001")["error"],
         )
 
+    @patch("copilot.tools.station_location", return_value={"lat": 47.6, "lon": 7.2})
+    @patch("copilot.tools.fetch_json")
+    @patch("copilot.tools.query")
+    def testRainCoversForecastWindow(self, query, fetch_json, _):
+        query.return_value = [{"days": 2, "start": "2020-08-11", "end": "2020-08-12"}]
+        fetch_json.return_value = {
+            "daily": {
+                "time": ["2020-08-11", "2020-08-12"],
+                "precipitation_sum": [0.0, 4.2],
+            }
+        }
+        result = tools.dispatch("get_rain_forecast", "{}", "A105003001")
+        url, params = fetch_json.call_args.args
+        self.assertIn("archive-api", url)
+        self.assertEqual(
+            (params["start_date"], params["end_date"]), ("2020-08-11", "2020-08-12")
+        )
+        self.assertIn("observed rain", result["source"])
+        self.assertEqual(
+            result["days"][1], {"date": "2020-08-12", "precipitation": 4.2}
+        )
+
+        query.return_value = [{"days": 0, "start": "1970-01-01", "end": "1970-01-01"}]
+        self.assertIn("error", tools.dispatch("get_rain_forecast", "{}", "A105003001"))
+
 
 class agentTest(unittest.TestCase):
     @patch("copilot.tools.fetch_json", return_value=[])
@@ -126,7 +163,12 @@ class agentTest(unittest.TestCase):
             [m["tool_call_id"] for m in messages if m["role"] == "tool"],
             ["call-1", "call-r", "call-2"],
         )
-        self.assertEqual(draft["steps"], PLAN["steps"])
+        self.assertEqual(draft["days"], PLAN["days"])
+        self.assertEqual(
+            draft["forecast"][0],
+            {"date": "2025-08-08", "p10": 2.9, "estimate": 3.1, "p90": 3.4},
+        )
+        self.assertEqual((draft["observed"], draft["rain"]), ([], []))
         self.assertEqual(draft["forecast_issued_at"], "2025-08-07")
         self.assertEqual(draft["horizon_days"], 2)
         self.assertEqual(set(draft["checks"].values()), {1.0})
@@ -182,6 +224,13 @@ class agentTest(unittest.TestCase):
     def testServerAddsGapForSkippedRestrictions(self):
         results = {"get_forecast": {"steps": FORECAST_ROWS}}
         plan = {**PLAN, "data_gaps": ["No soil moisture data."]}
+        moved = {
+            **PLAN,
+            "days": [
+                {"date": "2026-12-05", "action": "water", "advice": "You can water."}
+            ],
+        }
+        self.assertEqual(agent.rule_checks(moved, results)["rule_grounded"], 0.0)
         self.assertEqual(
             agent.missing_data(results), ["VigiEau restrictions were not checked."]
         )

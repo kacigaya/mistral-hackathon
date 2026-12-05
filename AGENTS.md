@@ -79,4 +79,4 @@ Limits: the reviewer check is a shared passcode, not per-user authentication. Us
 
 Open a station on the France map. Select **Fluvial Transport (Barges)** and a vessel class. With the same live settings as the water-saving copilot, **Draft a transport plan** reads up to 14 days of the station's latest stored Timestral forecast from ClickHouse. Mistral Large 4 submits the summary, daily checks, and reasons. The app validates the dates, saves the plan as a draft in `agent_outputs`, and traces the run in Langfuse when configured. Without live settings, the app shows the fictional sample. If a live station has no stored forecast, the draft fails with a message.
 
-Vessel draft and load values are flow-based estimates. Route checks require measured channel depth, bridge headroom, and current navigation notices.
+Transport drafts use low reasoning effort with Mistral Large 4. The app retries a Mistral HTTP 520 response once before saving a draft. Vessel draft and load values are flow-based estimates. Route checks require measured channel depth, bridge headroom, and current navigation notices.

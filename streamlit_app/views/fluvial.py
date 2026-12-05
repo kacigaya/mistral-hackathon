@@ -218,8 +218,10 @@ def RenderFluvialCopilot(
                         )
                     except ToolError as error:
                         st.error(str(error))
-                    except (ClickHouseError, *agent.MODEL_ERRORS):
-                        st.error("Could not draft the transport plan. Try again.")
+                    except ClickHouseError:
+                        st.error("ClickHouse could not read the forecast or save the draft. Try again.")
+                    except agent.MODEL_ERRORS:
+                        st.error("Mistral could not generate the transport draft. Try again.")
             draft = st.session_state.get("fluvial_draft")
             if (
                 not draft

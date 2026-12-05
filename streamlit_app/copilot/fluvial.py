@@ -91,7 +91,13 @@ def run(station_id: str, vessel_key: str, vessel_label: str, q20_m3_s: float) ->
                     "parameters": PLAN_SCHEMA,
                 },
             }
-            reply = agent.complete(messages, [submit])
+            effort = "low" if agent.MODEL == "mistral-large-4-0" else None
+            try:
+                reply = agent.complete(messages, [submit], reasoning_effort=effort)
+            except agent.MistralError as error:
+                if error.status_code != 520:
+                    raise
+                reply = agent.complete(messages, [submit], reasoning_effort=effort)
             with tracer.start_as_current_observation(
                 name=agent.SUBMIT, as_type="tool", input=reply
             ) as span:

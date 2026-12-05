@@ -27,7 +27,7 @@ def RenderFlowChart(
     )
     flow = "River flow (m³/s)"
     range_data = alt.Chart(alt.Data(values=forecast))
-    band = range_data.mark_area(color="#3B82F6", opacity=0.22).encode(
+    band = range_data.mark_area(color="#1478F0", opacity=0.22).encode(
         x=date,
         y=alt.Y("p10:Q", title=flow, scale=alt.Scale(zero=False)),
         y2="p90:Q",

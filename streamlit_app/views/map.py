@@ -79,7 +79,7 @@ def build_france_map_deck(stations_df: pd.DataFrame, is_satellite: bool = False)
     outline_geo, basins_geo, rivers_geo = load_france_geo_layers()
 
     df_map = stations_df.copy()
-    df_map["dot_color"] = [[96, 165, 250, 235] if is_satellite else [29, 78, 216, 235]] * len(df_map)
+    df_map["dot_color"] = [[80, 188, 254, 240] if is_satellite else [20, 120, 240, 235]] * len(df_map)
     df_map["tooltip_title"] = df_map["name"]
     df_map["tooltip_body"] = [
         f"{r.basin} · {r.station_id}<br/>Catchment: {r.area_km2:.1f} km² · Q20: {r.q20_m3_s:.2f} m³/s"
@@ -224,7 +224,7 @@ def render_france_map(
         if picked and "station_id" in picked[0]:
             st.session_state["map_river_search"] = picked[0]["station_id"]
 
-    gauge_color = "#60A5FA" if is_satellite else "#1D4ED8"
+    gauge_color = "#50BCFE" if is_satellite else "#1478F0"
     legend_html = (
         "<div style='font-size:12px;margin:-4px 0 10px 0;display:flex;flex-wrap:wrap;row-gap:4px;'>"
         "<span style='display:inline-flex;align-items:center;gap:6px;margin-right:18px;'>"

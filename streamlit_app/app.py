@@ -5,9 +5,11 @@ from pathlib import Path
 
 import live
 import streamlit as st
+from views.backtest import RenderBacktestComparison
 from views.copilot import RenderCopilot
 from views.fluvial import RenderFluvialCopilot
 from views.forecast import RenderBacktest, RenderForecast
+from views.outlook import RenderCustomForecast
 from views.map import get_station_meta, load_france_stations, render_france_map
 
 st.set_page_config(page_title="Drought bulletin", layout="wide")
@@ -46,17 +48,17 @@ if source == "ClickHouse":
     st.caption(
         f"ClickHouse · {names[station_id]} · {data['model']} forecast issued {data['issued_at']}"
     )
-    bulletin, backtest = st.tabs(["Bulletin", "Backtest"])
+    bulletin, outlook, backtest = st.tabs(["Bulletin", "Forecast", "Backtest"])
     with bulletin:
         RenderForecast(
             data["observed"], data["forecast"], None, data["anomaly_score"], live=True
         )
         st.info("No water-saving plan in ClickHouse yet for this station.")
+    with outlook:
+        RenderCustomForecast(station_id)
     with backtest:
         RenderBacktestComparison(station_id)
     st.stop()
-
-st.caption("Sample data · Fictional monitoring station")
 
 st.set_page_config(
     page_title="Chat'eau · Drought bulletin",

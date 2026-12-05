@@ -131,6 +131,23 @@ def latest_past_run(station_id: str) -> tuple | None:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
+def past_runs(station_id: str) -> list[tuple]:
+    """(issued_at, horizon) of every stored Timestral or GR6J run with observed days, newest
+    issue first. The horizon is cut at the last observed day."""
+    last = last_observed(station_id)
+    rows = _client().query(
+        "SELECT issued_at, max(h) FROM ("
+        " SELECT issued_at, max(target_date) - issued_at AS h FROM forecasts"
+        " WHERE station_id = {s:String} GROUP BY run_id, issued_at"
+        " UNION ALL SELECT issued_at, max(target_date) - issued_at FROM benchmarks"
+        " WHERE station_id = {s:String} GROUP BY run_id, issued_at"
+        ") WHERE issued_at < {d:Date} GROUP BY issued_at ORDER BY issued_at DESC",
+        parameters={"s": station_id, "d": last},
+    ).result_rows
+    return [(d, int(min(h, (last - d).days))) for d, h in rows if 1 <= min(h, (last - d).days) <= 90]
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def window_runs(station_id: str, start, end) -> dict:
     """Observed flow plus, for each Timestral model and for GR6J, the run issued the day before start.
 
@@ -182,14 +199,16 @@ def _forecast_sql() -> str:
     fixed = "'&horizon=14'"
     if fixed not in stmt:
         raise RuntimeError("sql/forecast.sql changed: horizon is no longer '&horizon=14'")
-    return stmt.replace(fixed, "'&horizon=', toString({horizon:UInt16})").strip()
+    return stmt.replace(
+        fixed, "'&horizon=', toString({horizon:UInt16}), '&model=', {model:String}"
+    ).strip()
 
 
 def tunnel_configured() -> bool:
     return bool(os.environ.get("FORECAST_TUNNEL") and os.environ.get("FORECAST_TOKEN"))
 
 
-def _run_timestral(station_id: str, issued_at, horizon: int) -> None:
+def _run_timestral(station_id: str, issued_at, horizon: int, model: str = "timestral") -> None:
     # Own client: the cached one may be serving the page from another thread.
     ch = clickhouse_connect.get_client(
         host=os.environ["CLICKHOUSE_HOST"],
@@ -208,6 +227,7 @@ def _run_timestral(station_id: str, issued_at, horizon: int) -> None:
             "station": station_id,
             "issued": issued_at.isoformat(),
             "horizon": horizon,
+            "model": model,
         },
         settings={"http_receive_timeout": 300},
     )
@@ -269,3 +289,52 @@ def job_status(station_id: str, issued_at, horizon: int) -> dict | None:
 
 def forget_job(station_id: str, issued_at, horizon: int) -> None:
     _jobs().pop((station_id, issued_at, horizon), None)
+
+
+# ---------------------------------------------------------------- forecast for x days
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def weather_forecast_end(station_id: str):
+    """Last day covered by the stored Open-Meteo forecast, or None."""
+    return _client().query(
+        "SELECT max(date) FROM weather FINAL WHERE station_id = {s:String} AND kind = 'forecast'",
+        parameters={"s": station_id},
+    ).first_row[0]
+
+
+def stored_forecast(station_id: str, issued_at, horizon: int, chateau: bool | None) -> dict | None:
+    """Newest stored run issued at `issued_at` with exactly `horizon` days, or None.
+
+    chateau=None accepts any model (a chateau request beyond the rain forecast runs plain
+    Timestral, so its stored model name has no "chateau")."""
+    p = {"s": station_id, "d": issued_at, "h": horizon}
+    like = {True: "AND model LIKE '%chateau%'", False: "AND model NOT LIKE '%chateau%'",
+            None: ""}[chateau]
+    row = _client().query(
+        "SELECT run_id, any(model) FROM forecasts WHERE station_id = {s:String} "
+        f"AND issued_at = {{d:Date}} {like} GROUP BY run_id "
+        "HAVING count() = {h:UInt16} ORDER BY max(created_at) DESC LIMIT 1",
+        parameters=p,
+    ).result_rows
+    if not row:
+        return None
+    run_id, model = row[0]
+    forecast = [
+        {"date": d.isoformat(), "p10": a, "estimate": b, "p90": c}
+        for d, a, b, c in _client().query(
+            "SELECT target_date, p10, p50, p90 FROM forecasts WHERE run_id = {r:UUID} "
+            "ORDER BY target_date", parameters={"r": run_id}).result_rows
+    ]
+    observed = [
+        {"date": d.isoformat(), "observed": q}
+        for d, q in _client().query(
+            "SELECT date, flow_m3s FROM observations FINAL WHERE station_id = {s:String} "
+            "AND date BETWEEN {d:Date} - 29 AND {d:Date} AND flow_m3s IS NOT NULL ORDER BY date",
+            parameters=p).result_rows
+    ]
+    return {"model": model, "forecast": forecast, "observed": observed}
+
+
+def run_forecast(station_id: str, issued_at, horizon: int, chateau: bool) -> None:
+    """Run Timestral (or chateau) from ClickHouse SQL through the tunnel; blocks until stored."""
+    _run_timestral(station_id, issued_at, horizon, "chateau" if chateau else "timestral")

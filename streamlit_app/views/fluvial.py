@@ -1,0 +1,277 @@
+"""Fluvial transport (barge draft, load factor & bridge clearance) planner and view."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+import pandas as pd
+import streamlit as st
+
+
+@dataclass(frozen=True)
+class VesselClass:
+    key: str
+    label: str
+    max_tonnes: int
+    nominal_draft_cm: int
+    hull_empty_cm: int
+    min_safe_draft_cm: int
+
+
+VESSEL_CLASSES: dict[str, VesselClass] = {
+    "freycinet": VesselClass(
+        key="freycinet",
+        label="Freycinet (300 t)",
+        max_tonnes=300,
+        nominal_draft_cm=180,
+        hull_empty_cm=55,
+        min_safe_draft_cm=115,
+    ),
+    "rhine_herne": VesselClass(
+        key="rhine_herne",
+        label="Rhine-Herne (1,350 t)",
+        max_tonnes=1350,
+        nominal_draft_cm=250,
+        hull_empty_cm=65,
+        min_safe_draft_cm=145,
+    ),
+    "grand_gabarit": VesselClass(
+        key="grand_gabarit",
+        label="Grand Gabarit (2,500 t)",
+        max_tonnes=2500,
+        nominal_draft_cm=280,
+        hull_empty_cm=75,
+        min_safe_draft_cm=160,
+    ),
+}
+
+
+def default_vessel_for_river(q20_m3_s: float) -> str:
+    """Pick a realistic inland vessel class based on the river's low-flow scale."""
+    if q20_m3_s >= 25.0:
+        return "grand_gabarit"
+    if q20_m3_s >= 4.0:
+        return "rhine_herne"
+    return "freycinet"
+
+
+def day_label(iso_date: str) -> str:
+    day = date.fromisoformat(iso_date[:10])
+    return f"{day:%A} {day.day} {day:%b}"
+
+
+def build_fluvial_plan(
+    station_name: str,
+    forecast_rows: list[dict],
+    q20_m3_s: float,
+    vessel_key: str | None = None,
+) -> dict:
+    """Compute day-by-day barge draft/load schedule and plain-language dispatch plan.
+
+    Uses the conservative low-water bound to protect against grounding and the
+    upper high-water bound to flag bridge-clearance (tirant d'air) risk.
+    """
+    vkey = vessel_key if vessel_key in VESSEL_CLASSES else default_vessel_for_river(q20_m3_s)
+    vessel = VESSEL_CLASSES[vkey]
+
+    rows = sorted(forecast_rows, key=lambda r: str(r["date"]))[:14]
+    q_ref = max(float(q20_m3_s) * 1.35, 0.15)
+    q_high_nav = max(float(q20_m3_s) * 6.5, 5.0)
+
+    schedule = []
+    min_load_pct = 100
+    min_draft_cm = vessel.nominal_draft_cm
+    grounding_days = 0
+    bridge_risk_days = 0
+
+    for row in rows:
+        q50 = max(float(row.get("estimate", row.get("q50", 0.0))), 0.0)
+        q10 = max(float(row.get("p10", row.get("q10", q50))), 0.0)
+        q90 = max(float(row.get("p90", row.get("q90", q50))), q50)
+
+        ratio = max(q10 / q_ref, 0.05)
+        raw_draft = vessel.nominal_draft_cm * (ratio ** 0.38)
+        safe_draft_cm = int(
+            round(min(vessel.nominal_draft_cm, max(vessel.hull_empty_cm + 10, raw_draft)))
+        )
+
+        usable_span = max(vessel.nominal_draft_cm - vessel.hull_empty_cm, 1)
+        load_frac = max(0.0, min(1.0, (safe_draft_cm - vessel.hull_empty_cm) / usable_span))
+        if safe_draft_cm < vessel.min_safe_draft_cm:
+            load_frac = min(load_frac, 0.55)
+        max_load_pct = int(round(load_frac * 100 / 5) * 5)
+        max_tonnes = int(round(vessel.max_tonnes * (max_load_pct / 100.0)))
+
+        bridge_risk = q90 > q_high_nav
+        if bridge_risk:
+            bridge_risk_days += 1
+        if max_load_pct < 70:
+            grounding_days += 1
+
+        min_load_pct = min(min_load_pct, max_load_pct)
+        min_draft_cm = min(min_draft_cm, safe_draft_cm)
+
+        if bridge_risk:
+            action = "Hold convoy"
+            why = "High water may reduce bridge headroom. Check VNF lock notices before departure."
+            clearance = "Check headroom"
+        elif max_load_pct < 70:
+            action = "Split cargo"
+            why = f"Low river depth limits safe draft to {safe_draft_cm} cm. Split load across lighter barges."
+            clearance = "Clear"
+        elif max_load_pct < 95:
+            action = f"Lighten to {max_load_pct}%"
+            why = f"Keep vessel draft within {safe_draft_cm} cm to cross shallow reaches safely."
+            clearance = "Clear"
+        else:
+            action = "Sail full load"
+            why = f"River stays deep enough for full {vessel.nominal_draft_cm} cm draft."
+            clearance = "Clear"
+
+        iso_day = str(row["date"])[:10]
+        schedule.append({
+            "date": iso_day,
+            "day_label": day_label(iso_day),
+            "p10_m3_s": round(q10, 2),
+            "estimate_m3_s": round(q50, 2),
+            "p90_m3_s": round(q90, 2),
+            "flow_range": f"{q10:.2f} to {q90:.2f}",
+            "safe_draft_cm": safe_draft_cm,
+            "max_load_pct": max_load_pct,
+            "max_tonnes": max_tonnes,
+            "bridge_clearance": clearance,
+            "bridge_risk": bridge_risk,
+            "action": action,
+            "why": why,
+        })
+
+    horizon = len(schedule)
+    if bridge_risk_days > 0:
+        nav_status = "Bridge clearance risk"
+        severity = "warning"
+        summary = (
+            f"High water is possible on {station_name} over {bridge_risk_days} of the next {horizon} days, "
+            f"which may limit bridge headroom for {vessel.label} convoys. Advance priority passages or hold until the crest passes."
+        )
+    elif grounding_days > 0:
+        nav_status = "Grounding risk"
+        severity = "warning"
+        summary = (
+            f"Shallow water is expected on {station_name}, limiting safe draft to {min_draft_cm} cm. "
+            f"Cap {vessel.label} loads at {min_load_pct}% ({int(round(vessel.max_tonnes * min_load_pct / 100)):,} t) "
+            "or split bulk cargo across lighter barges."
+        )
+    elif min_load_pct < 95:
+        nav_status = f"Lighten to {min_load_pct}%"
+        severity = "warning"
+        summary = (
+            f"Moderate low water dips safe draft to {min_draft_cm} cm (vs {vessel.nominal_draft_cm} cm nominal). "
+            f"Trim {vessel.label} cargo to {min_load_pct}% ({int(round(vessel.max_tonnes * min_load_pct / 100)):,} t) "
+            "to avoid mid-route delays."
+        )
+    else:
+        nav_status = "Sail full load (100%)"
+        severity = "info"
+        summary = (
+            f"Clear sailing on {station_name}: full {vessel.nominal_draft_cm} cm draft "
+            f"({vessel.max_tonnes:,} t) is supported across the next {horizon} days with clear bridge headroom."
+        )
+
+    return {
+        "vessel": vessel,
+        "nav_status": nav_status,
+        "severity": severity,
+        "summary": summary,
+        "min_draft_cm": min_draft_cm,
+        "min_load_pct": min_load_pct,
+        "grounding_days": grounding_days,
+        "bridge_risk_days": bridge_risk_days,
+        "schedule": schedule,
+    }
+
+
+def RenderFluvialCopilot(
+    station_id: str | None,
+    station_name: str,
+    forecast_rows: list[dict],
+    q20_m3_s: float,
+) -> None:
+    """Render the plain-language day-by-day Fluvial Transport plan card (PR #7 style)."""
+    with st.container(border=True):
+        head_col, vessel_col = st.columns([3, 1], vertical_alignment="center")
+        head_col.header("Fluvial transport plan", anchor=False)
+        head_col.write(
+            "Day-by-day barge draft, cargo load limit, and bridge headroom plan from the likely river flow range."
+        )
+        default_vkey = default_vessel_for_river(q20_m3_s)
+        vessel_keys = list(VESSEL_CLASSES.keys())
+        sid_key = station_id or "sample"
+        chosen_vessel = vessel_col.selectbox(
+            "Vessel class",
+            vessel_keys,
+            index=vessel_keys.index(default_vkey),
+            format_func=lambda k: VESSEL_CLASSES[k].label,
+            key=f"fluvial_vessel_{sid_key}",
+        )
+
+        fplan = build_fluvial_plan(
+            station_name=station_name,
+            forecast_rows=forecast_rows,
+            q20_m3_s=q20_m3_s,
+            vessel_key=chosen_vessel,
+        )
+        vessel_obj = fplan["vessel"]
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Navigation status", fplan["nav_status"], border=True)
+        m2.metric(
+            "Safe draft floor",
+            f"{fplan['min_draft_cm']} cm",
+            delta=f"of {vessel_obj.nominal_draft_cm} cm nominal",
+            delta_color="off",
+            delta_arrow="off",
+            border=True,
+        )
+        m3.metric(
+            "Max barge load",
+            f"{fplan['min_load_pct']}%",
+            delta=f"{int(round(vessel_obj.max_tonnes * fplan['min_load_pct'] / 100)):,} t / {vessel_obj.max_tonnes:,} t",
+            delta_color="off",
+            delta_arrow="off",
+            border=True,
+        )
+
+        st.markdown(fplan["summary"])
+
+        st.table(
+            {
+                "Day": [r["day_label"] for r in fplan["schedule"]],
+                "What to do": [r["action"] for r in fplan["schedule"]],
+                "Why": [r["why"] for r in fplan["schedule"]],
+                "Safe draft": [f"{r['safe_draft_cm']} cm" for r in fplan["schedule"]],
+                "Max load": [f"{r['max_load_pct']}% ({r['max_tonnes']:,} t)" for r in fplan["schedule"]],
+                "Bridge clearance": [r["bridge_clearance"] for r in fplan["schedule"]],
+                "River flow (m³/s)": [r["flow_range"] for r in fplan["schedule"]],
+            },
+            hide_index=True,
+            alt="Day-by-day fluvial transport plan with safe draft, cargo load limit, bridge clearance, and likely river flow range.",
+        )
+        st.caption("River flow shows the likely range, from low to high.")
+
+        st.download_button(
+            "Download dispatch CSV",
+            pd.DataFrame(fplan["schedule"]).to_csv(index=False),
+            f"chateau-fluvial-{sid_key}-{chosen_vessel}.csv",
+            "text/csv",
+        )
+
+        with st.expander("View forecast bounds"):
+            st.table(
+                {
+                    "Date": [r["date"] for r in fplan["schedule"]],
+                    "p10 (m³/s)": [r["p10_m3_s"] for r in fplan["schedule"]],
+                    "p90 (m³/s)": [r["p90_m3_s"] for r in fplan["schedule"]],
+                },
+                hide_index=True,
+            )

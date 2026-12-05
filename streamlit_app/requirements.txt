@@ -6,3 +6,5 @@ python-dotenv==1.2.4
 requests==2.34.2
 jsonschema==4.26.0
 httpx2==2.18.0
+pandas>=2.2
+pydeck>=0.9

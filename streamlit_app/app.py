@@ -9,6 +9,7 @@ import live
 import streamlit as st
 from clickhouse_connect.driver.exceptions import ClickHouseError
 from views.backtest import RenderBacktestComparison
+from views.chat import RenderChatPopover, build_forecast_context
 from views.copilot import RenderCopilot, RenderDraft, RenderRunExtras
 from views.fluvial import RenderFluvialCopilot
 from views.forecast import RenderBacktest, RenderForecast, RenderForecastEvidence
@@ -44,7 +45,7 @@ def _logo_data_uri() -> str:
     return f"data:image/png;base64,{encoded}"
 
 
-def _render_brand_header() -> None:
+def _render_brand_header(chat_ctx: dict) -> None:
     uri = _logo_data_uri()
     img_html = (
         f"<img src='{uri}' alt=\"Chat'eau logo\" "
@@ -52,7 +53,8 @@ def _render_brand_header() -> None:
         if uri
         else ""
     )
-    st.markdown(
+    brand_col, chat_col = st.columns([4, 1.3], vertical_alignment="center")
+    brand_col.markdown(
         "<div style='display:flex;align-items:center;gap:16px;margin:0 0 12px 0;'>"
         f"{img_html}"
         "<div style='display:flex;flex-direction:column;line-height:1.15;'>"
@@ -61,6 +63,8 @@ def _render_brand_header() -> None:
         "</div></div>",
         unsafe_allow_html=True,
     )
+    with chat_col:
+        RenderChatPopover(chat_ctx)
 
 
 sample_path = APP_DIR / "data" / "samples" / "river.json"
@@ -75,14 +79,22 @@ except (OSError, ValueError):
     )
     st.stop()
 
-_render_brand_header()
-
 if source == "Replay":
     try:
         replay = json.loads((sample_path.parent / "replay.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         st.error("The captured demo run could not be loaded.")
         st.stop()
+    _render_brand_header(
+        build_forecast_context(
+            station_name=replay.get("station_name"),
+            station_id=replay.get("station_id", "replay"),
+            basin="Replay",
+            forecast_rows=replay.get("forecast", []),
+            threshold=None,
+            anomaly_score=replay.get("anomaly_score"),
+        )
+    )
     st.title(replay["station_name"], anchor=False)
     st.caption(f"Offline replay · {replay['model']} issued {replay['issued_at']}")
     bulletin, backtest = st.tabs(["Bulletin", "Backtest"])
@@ -100,6 +112,22 @@ if source == "Replay":
 
 catalog = load_france_stations()
 stations = dict(zip(catalog["station_id"], catalog["name"]))
+header_sid = (
+    st.session_state.get("active_station_id")
+    or st.session_state.get("last_station_id")
+    or os.environ.get("COPILOT_STATION_ID", "")
+)
+header_meta = get_station_meta(header_sid) if header_sid in stations else None
+_render_brand_header(
+    build_forecast_context(
+        station_name=header_meta["name"] if header_meta else None,
+        station_id=header_sid if header_sid in stations else None,
+        basin=header_meta["basin"] if header_meta else None,
+        forecast_rows=sample["forecast"],
+        threshold=sample["threshold"],
+        anomaly_score=sample["anomaly_score"],
+    )
+)
 available = set(stations)
 if live_source:
     if not live.configured():

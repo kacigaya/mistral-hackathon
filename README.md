@@ -5,62 +5,61 @@
 <h1 align="center">Chat'eau</h1>
 
 <p align="center">
-  <strong>River flow forecasting, drought bulletins, and human-reviewed water copilot for France.</strong>
+  <strong>River flow forecasting, drought bulletins, and human-reviewed water plans for France.</strong>
   <br>
-  <em>Built for the Mistral Hackathon across 654 French river stations — combining zero-shot Timestral forecasts, ClickHouse SQL inference, Mistral Large 4 tool orchestration, and Langfuse observability.</em>
+  <em>Built for the Mistral Hackathon across 654 French gauging stations. Chat'eau pairs zero-shot Timestral forecasts called from ClickHouse SQL with a Mistral Large 4 copilot traced in Langfuse.</em>
 </p>
 
 <p align="center">
-  <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
-  <img alt="Streamlit 1.68" src="https://img.shields.io/badge/Streamlit-1.68-FF4B4B?logo=streamlit&logoColor=white">
-  <img alt="ClickHouse" src="https://img.shields.io/badge/ClickHouse-SQL%20%2B%20Storage-FFCC01?logo=clickhouse&logoColor=black">
-  <img alt="Mistral Large 4" src="https://img.shields.io/badge/Mistral-Large%204%20%2B%20Timestral-FA520F">
-  <img alt="Langfuse" src="https://img.shields.io/badge/Langfuse-Tracing%20%26%20Eval-000000">
+  <a href="https://www.python.org/"><img alt="Python 3.12" src="https://shieldcn.dev/badge/Python-3.12-3776ab.svg?variant=secondary&amp;logo=python"></a>
+  <a href="https://streamlit.io/"><img alt="Streamlit 1.68" src="https://shieldcn.dev/badge/Streamlit-1.68-ff4b4b.svg?variant=secondary&amp;logo=streamlit"></a>
+  <a href="https://clickhouse.com/docs"><img alt="ClickHouse" src="https://shieldcn.dev/badge/ClickHouse-Cloud-ffcc01.svg?variant=secondary&amp;logo=clickhouse"></a>
+  <a href="https://docs.mistral.ai/models/mistral-large-4-0.md"><img alt="Mistral Large 4 and Timestral" src="https://shieldcn.dev/badge/Mistral-Large_4_%2B_Timestral-fa520f.svg?variant=secondary&amp;logo=mistralai"></a>
+  <a href="https://fastapi.tiangolo.com/"><img alt="FastAPI" src="https://shieldcn.dev/badge/FastAPI-CPU_Inference-009688.svg?variant=secondary&amp;logo=fastapi"></a>
+  <a href="https://langfuse.com/docs"><img alt="Langfuse 5.3" src="https://shieldcn.dev/badge/Langfuse-5.3-000000.svg?variant=secondary"></a>
 </p>
 
 ## Context
 
-Water managers, farmers, and barge operators in France need early visibility into low flows, drought restrictions, and storm peaks. **Chat'eau** turns raw hydrometric and weather streams into 14-day probabilistic river flow bulletins (`p10` / `p50` / `p90`), anomaly scores, and actionable plans:
+Farmers, river-barge operators, and water managers in France need advance notice before river flows drop below drought thresholds or spike after heavy rain. Chat'eau brings 654 French river stations from CAMELS-FR and Hub'Eau into one Streamlit app where users can inspect 14-day probabilistic forecasts (`p10`, `p50`, `p90`), anomaly scores, and backtests against the GR6J-CemaNeige hydrological model.
 
-- **Interactive France Map:** Explore 654 CAMELS-FR / Hub'Eau gauging stations with catchment metadata and low-flow (`Q20`) thresholds.
-- **Probabilistic Forecasts & Backtesting:** Compare Timestral zero-shot forecasts (and a storm unit-hydrograph head) against observed flows and a ported **GR6J-CemaNeige** hydrological benchmark.
-- **Dual-Sector AI Copilot:** Draft day-by-day plans for **Irrigation (Farm)** (avoiding extra withdrawals while respecting VigiEau drought rules) and **Fluvial Transport (Barges)** (flow-based draft, load, and route checks).
-- **Human-in-the-Loop Approval:** Every copilot plan is stored as a `draft` in ClickHouse and requires explicit reviewer approval or rejection before taking effect.
+A Mistral Large 4 copilot drafts day-by-day plans for two sectors: Irrigation (Farm), which checks live VigiEau drought restrictions to avoid extra water withdrawals, and Fluvial Transport (Barges), which schedules depth, bridge headroom, and route checks by vessel class. Every draft is written to ClickHouse with `status = 'draft'` and must be approved or rejected by a human reviewer before it counts as a final decision.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    Sources["CAMELS-FR · Hub'Eau · Open-Meteo · VigiEau"] --> Ingest[Python Ingest]
+    Sources["CAMELS-FR, Hub'Eau, Open-Meteo, VigiEau"] --> Ingest[Ingest scripts]
     Ingest --> CH[(ClickHouse)]
     CH -->|"url() SQL call"| FastAPI["FastAPI + Timestral (CPU)"]
     FastAPI -->|"p10/p50/p90 & anomalies"| CH
-    CH --> UI["Streamlit + PyDeck UI"]
-    UI --> Copilot["Mistral Large 4 Copilot"]
-    Copilot -->|"Tools & draft plan"| CH
-    Copilot --> LF["Langfuse Traces & Evals"]
+    CH --> UI["Streamlit + PyDeck"]
+    UI --> Copilot["Mistral Large 4 copilot"]
+    Copilot -->|"Tool reads & draft plan"| CH
+    Copilot --> LF["Langfuse traces & evals"]
 ```
 
-1. **Ingestion** scripts load historical river flows (CAMELS-FR), recent daily flows (Hub'Eau), weather & NWP forecasts (Open-Meteo), and active drought decrees (VigiEau) into ClickHouse.
-2. **Forecasting** runs Timestral zero-shot on CPU behind a FastAPI server, invoked directly from ClickHouse SQL via `url()`, alongside optional NWP/ESP outlooks and GR6J-CemaNeige benchmarks.
-3. **Orchestration** uses Mistral Large 4 (`mistral-large-4-0`) with narrow, server-scoped tools (`get_forecast`, `get_observations`, `get_anomaly_scores`, `get_water_restrictions`, `get_rain_forecast`, `submit_plan`) to produce structured day-by-day plans.
-4. **Observability & Review** traces every LLM call, tool call, and SQL query in Langfuse (scored by rule checks and `mistral-small-latest`), while reviewers approve or reject drafts in the Streamlit UI.
+1. The loaders in `ingest/` pull historical basins and flows from CAMELS-FR, daily flows from Hub'Eau (`QmnJ`), weather and NWP forecasts from Open-Meteo, and active drought decrees from VigiEau into ClickHouse.
+2. ClickHouse SQL queries in `sql/forecast.sql` call `forecast_server/app.py` over `url()` to run Timestral zero-shot on CPU and store daily `p10`, `p50`, `p90` quantiles and anomaly scores.
+3. Optional scripts in `model/` and `benchmark/` compute 14-day blended NWP outlooks (AROME, ARPEGE, ECMWF, GFS), 90-day ESP outlooks, Layer D storm increments, and GR6J-CemaNeige backtests.
+4. Mistral Large 4 (`mistral-large-4-0`) reads the station's forecast, observations, anomalies, VigiEau rules, and Open-Meteo rain through server-pinned tools, then saves a structured plan with `submit_plan`.
+5. Langfuse logs each prompt, tool call, SQL query, rule check, `mistral-small-latest` judge score, and the reviewer's final decision.
 
-## Tech Stack
+## Stack
 
 | Layer | Technology | Role |
 |---|---|---|
-| **UI & Map** | Streamlit `1.68`, PyDeck, Altair | France station map, drought bulletin, backtests, and human review UI |
-| **Forecasting** | Timestral (`Timestral-28M` / `209M`), PyTorch (CPU), FastAPI, Uvicorn | Zero-shot quantile flow forecasts (`p10`/`p50`/`p90`) and anomaly scores via ClickHouse `url()` |
-| **Hydrology & Outlooks** | `scipy` (`GR6J-CemaNeige` port, Layer D storm head), Open-Meteo NWP | 14-day NWP blend (AROME/ARPEGE/ECMWF/GFS), 90-day ESP outlooks, and benchmark comparison |
-| **AI Copilot** | Mistral Large 4 (`mistral-large-4-0`), `mistral-small-latest`, `jsonschema` | Tool-calling plan generation, strict schema validation, and automated judge scoring |
-| **Database** | ClickHouse (`clickhouse-connect`) | Stores observations, forecasts, anomalies, weather, restrictions, benchmarks, and agent decisions |
-| **Observability** | Langfuse `5.3` | Traces prompts, tool calls, SQL queries, rule checks, judge scores, and human decisions |
-| **Data Sources** | CAMELS-FR, Hub'Eau, Open-Meteo, VigiEau | French basin attributes, daily river flow (`QmnJ`), weather/NWP, and official drought restrictions |
+| UI and map | Streamlit 1.68, PyDeck, Altair | 654-station France map, drought bulletin, backtest charts, and review form |
+| Flow forecasting | Timestral (`Timestral-28M` / `209M`), PyTorch (CPU), FastAPI, Uvicorn | Zero-shot quantile forecasts (`p10`/`p50`/`p90`) and anomaly scores via ClickHouse `url()` |
+| Hydrology and outlooks | `scipy` (`GR6J-CemaNeige`, Layer D storm head), Open-Meteo NWP | 14-day NWP blend, 90-day ESP outlooks, and calibrated rainfall-runoff backtests |
+| Copilot and validation | Mistral Large 4 (`mistral-large-4-0`), `mistral-small-latest`, `jsonschema` | Tool-calling plan drafts, schema checks, and judge scoring |
+| Storage | ClickHouse (`clickhouse-connect`) | Observations, forecasts, anomalies, weather, restrictions, benchmarks, and decisions |
+| Tracing and evals | Langfuse 5.3 | Traces model calls, tool calls, SQL queries, rule checks, and human decisions |
+| Data sources | CAMELS-FR, Hub'Eau, Open-Meteo, VigiEau | Basin attributes, daily hydrometry, weather forecasts, and drought restrictions |
 
 ## Quickstart
 
-The app works **out of the box in Sample mode** (using local data in `streamlit_app/data/samples/`) with no ClickHouse or API keys required.
+Sample mode works with no ClickHouse or API keys, using local data in `streamlit_app/data/samples/`.
 
 ```sh
 uv venv --python 3.12
@@ -68,26 +67,26 @@ uv pip install --python .venv/bin/python -r streamlit_app/requirements.txt
 .venv/bin/python -m streamlit run streamlit_app/app.py
 ```
 
-Open `http://127.0.0.1:8501` and switch **Data source** in the sidebar between **Sample** and **ClickHouse**.
+Open `http://127.0.0.1:8501` and pick **Sample** or **ClickHouse** in the sidebar under **Data source**.
 
-### Live mode & Forecast Server
+For ClickHouse mode and local Timestral inference:
 
-1. Copy `.env.example` to `.env` and fill in your credentials (`CLICKHOUSE_HOST`, `CLICKHOUSE_PASSWORD`, `MISTRAL_API_KEY`, and optionally `LANGFUSE_*` and `COPILOT_REVIEWER*`).
-2. To run Timestral inference and data ingestion locally, install the root dependencies:
+1. Copy `.env.example` to `.env` and set `CLICKHOUSE_HOST`, `CLICKHOUSE_PASSWORD`, `MISTRAL_API_KEY`, and optionally `LANGFUSE_*` and `COPILOT_REVIEWER*`.
+2. Install the root dependencies and start the FastAPI forecast server:
 
    ```sh
    uv pip install --python .venv/bin/python -r requirements.txt
    uvicorn forecast_server.app:app --host 0.0.0.0 --port 8000
    ```
 
-### Tests
+Run the test suite:
 
 ```sh
 uv pip install --python .venv/bin/python pytest
 .venv/bin/python -m pytest tests
 ```
 
-## Project Layout
+## Project layout
 
 ```text
 streamlit_app/   Streamlit UI, France map, views, sample data, and Mistral copilot

@@ -74,24 +74,32 @@ class streamlitDemoTest(unittest.TestCase):
             self.assertLessEqual(row["p10"], row["estimate"])
             self.assertLessEqual(row["estimate"], row["p90"])
 
-    def testBulletinAndBacktest(self):
+    def testMapFirstThenBulletinAndBacktest(self):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
         self.assertFalse(app.exception)
-        self.assertIn("Sample data", app.caption[0].value)
+        self.assertEqual(len(app.tabs), 0)
+        self.assertIn("654", app.caption[0].value)
+
+        app.button(key="open_river_bulletin").click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("Sample forecast data", app.caption[0].value)
         self.assertIn("14-day", app.header[0].value)
-        self.assertEqual(
-            [tab.label for tab in app.tabs], ["Bulletin", "Map", "Backtest"]
-        )
+        self.assertEqual([tab.label for tab in app.tabs], ["Bulletin", "Backtest"])
         self.assertEqual(len(app.get("vega_lite_chart")), 2)
         self.assertEqual([len(table.value) for table in app.table], [21, 7])
-        metrics = app.tabs[2].markdown
+        metrics = app.tabs[1].markdown
         self.assertIn("0.16 m³/s", metrics[0].value)
         self.assertIn("86%", metrics[1].value)
 
+        app.button(key="back_to_france_map").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.tabs), 0)
+
     def testSampleDraftStaysAfterRerun(self):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
+        app.button(key="open_river_bulletin").click().run()
         self.assertFalse(any("Sample draft" in item.value for item in app.markdown))
-        app.button[0].click().run()
+        next(b for b in app.button if "Draft" in b.label).click().run()
         self.assertFalse(app.exception)
         self.assertTrue(any("Sample draft" in item.value for item in app.markdown))
         app.run()
@@ -104,7 +112,8 @@ class streamlitDemoTest(unittest.TestCase):
 class liveCopilotTest(unittest.TestCase):
     def testLiveDraftShowsDayPlanWithoutReviewer(self, run):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
-        app.button[0].click().run()
+        app.button(key="open_river_bulletin").click().run()
+        next(b for b in app.button if "Draft" in b.label).click().run()
         self.assertFalse(app.exception)
         run.assert_called_once_with("O001004003", ANY)
         self.assertIn("VigiEau did not answer.", app.warning[1].value)
@@ -117,7 +126,6 @@ class liveCopilotTest(unittest.TestCase):
         )
         self.assertEqual(len(app.get("vega_lite_chart")), 4)
         self.assertFalse(app.text_input)
-        self.assertEqual([b.label for b in app.button], ["Draft a water-saving plan"])
         page = " ".join(item.value for item in [*app.markdown, *app.caption])
         self.assertNotIn("review", page.lower())
 
@@ -125,18 +133,19 @@ class liveCopilotTest(unittest.TestCase):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
         self.assertEqual(app.selectbox(key="map_river_search").value, "O001004003")
         app.selectbox(key="map_river_search").set_value("K040301001").run()
+        app.button(key="open_river_bulletin").click().run()
         self.assertIn(
             "Station · Le Lignon au Chambon-sur-Lignon · K040301001",
             [c.value for c in app.caption],
         )
-        app.button[0].click().run()
+        next(b for b in app.button if "Draft" in b.label).click().run()
         self.assertFalse(app.exception)
         run.assert_called_once_with("K040301001", ANY)
 
     @patch.dict(os.environ, {"COPILOT_STATION_ID": ""})
-    def testNoStationAsksForMapPick(self, run):
+    def testUnknownActiveStationAsksForMapPick(self, run):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10)
-        app.session_state["map_river_search"] = "NOT_A_STATION"
+        app.session_state["active_station_id"] = "NOT_A_STATION"
         app.run()
         self.assertTrue(any("Map tab" in item.value for item in app.info))
         run.assert_not_called()

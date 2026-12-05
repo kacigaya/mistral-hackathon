@@ -42,6 +42,15 @@ def load_france_stations() -> pd.DataFrame:
     return pd.read_csv(GEO_DIR / "france_stations.csv")
 
 
+def get_station_meta(station_id: str) -> dict | None:
+    """Look up station metadata by station_id."""
+    stations_df = load_france_stations()
+    match = stations_df.loc[stations_df["station_id"] == station_id]
+    if match.empty:
+        return None
+    return match.iloc[0].to_dict()
+
+
 @st.cache_data(show_spinner=False)
 def load_france_geo_layers() -> tuple[dict, dict, dict]:
     """Load France outline, watershed basins, and major river GeoJSON layers."""
@@ -172,8 +181,16 @@ def build_france_map_deck(stations_df: pd.DataFrame, is_satellite: bool = False)
     )
 
 
-def render_france_map(selected_station_id: str | None = None) -> str:
-    """Render the interactive France river map view and return the selected station_id."""
+def render_france_map(
+    selected_station_id: str | None = None,
+    *,
+    show_open_button: bool = False,
+) -> tuple[str, bool] | str:
+    """Render the interactive France river map view.
+
+    When ``show_open_button`` is True, returns ``(station_id, open_clicked)``.
+    Otherwise returns ``station_id``.
+    """
     stations_df = load_france_stations()
 
     m1, m2, m3 = st.columns(3)
@@ -225,6 +242,23 @@ def render_france_map(selected_station_id: str | None = None) -> str:
     }
     station_ids = list(labels)
     default_idx = station_ids.index(selected_station_id) if selected_station_id in labels else 0
+
+    if show_open_button:
+        pick_col, btn_col = st.columns([3, 1], vertical_alignment="bottom")
+        picked_id = pick_col.selectbox(
+            "Select any French river (click a dot on the map or search below)",
+            station_ids,
+            index=default_idx,
+            format_func=labels.get,
+            key="map_river_search",
+        )
+        open_clicked = btn_col.button(
+            "Open bulletin →",
+            type="primary",
+            width="stretch",
+            key="open_river_bulletin",
+        )
+        return picked_id, open_clicked
 
     return st.selectbox(
         "Select any French river (search by river name, town, basin, or station ID)",

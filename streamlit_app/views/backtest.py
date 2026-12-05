@@ -111,6 +111,8 @@ def _PollJobs(station_id, issued_at, horizon) -> None:
     if status is None or not status["running"]:
         live.window_runs.clear()
         live.latest_past_run.clear()
+        live.forecast_stations.clear()
+        live.load.clear()
         st.rerun(scope="app")
     msg = f"Running {' and '.join(status['running'])} for these dates."
     if "GR6J-CemaNeige" in status["running"]:

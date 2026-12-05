@@ -23,9 +23,9 @@ def RenderFlowChart(
         "date:T",
         title=None,
         scale=alt.Scale(type="utc"),
-        axis=alt.Axis(format="%d/%m", tickCount=5),
+        axis=alt.Axis(format="%b %d", tickCount=5),
     )
-    flow = "Débit (m³/s)"
+    flow = "River flow (m³/s)"
     range_data = alt.Chart(alt.Data(values=forecast))
     band = range_data.mark_area(color="#17655C", opacity=0.16).encode(
         x=date,
@@ -33,10 +33,10 @@ def RenderFlowChart(
         y2="p90:Q",
     )
     readings = [
-        {"date": row["date"], "flow": row["observed"], "series": "Observé"}
+        {"date": row["date"], "flow": row["observed"], "series": "Observed"}
         for row in observed
     ] + [
-        {"date": row["date"], "flow": row["estimate"], "series": "Prévu"}
+        {"date": row["date"], "flow": row["estimate"], "series": "Forecast"}
         for row in forecast
     ]
     lines = (
@@ -47,12 +47,14 @@ def RenderFlowChart(
             y=alt.Y("flow:Q", title=flow, scale=alt.Scale(zero=False)),
             color=alt.Color(
                 "series:N",
-                sort=["Observé", "Prévu"],
+                sort=["Observed", "Forecast"],
                 legend=alt.Legend(title=None, orient="top"),
             ),
             strokeDash=alt.StrokeDash(
                 "series:N",
-                scale=alt.Scale(domain=["Observé", "Prévu"], range=[[1, 0], [6, 3]]),
+                scale=alt.Scale(
+                    domain=["Observed", "Forecast"], range=[[1, 0], [6, 3]]
+                ),
                 legend=None,
             ),
         )
@@ -75,51 +77,51 @@ def RenderForecast(
     threshold: float,
     anomaly_score: float,
 ) -> None:
-    st.header(f"Débit prévu sur {len(forecast)} jours", anchor=False)
-    st.caption("La zone ombrée représente la plage d’incertitude p10–p90.")
+    st.header(f"{len(forecast)}-day river flow forecast", anchor=False)
+    st.caption("The shaded area shows the p10–p90 prediction interval.")
     RenderFlowChart(
         observed,
         forecast,
-        "Débits observés et prévus avec une plage d’incertitude et un seuil fictif de vigilance.",
+        "Observed and forecast river flow with a prediction interval and a sample alert threshold.",
         threshold,
     )
-    threshold_label = f"{threshold:g}".replace(".", ",")
-    score_label = f"{anomaly_score:.2f}".replace(".", ",")
-    st.warning(f"Seuil de vigilance fictif · {threshold_label} m³/s (pointillés ocre)")
-    st.caption(f"Score d’anomalie d’exemple · {score_label} sur 1")
-    with st.expander("Consulter les débits du bulletin"):
+    threshold_label = f"{threshold:g}"
+    score_label = f"{anomaly_score:.2f}"
+    st.warning(f"Sample alert threshold · {threshold_label} m³/s (dotted amber line)")
+    st.caption(f"Sample anomaly score · {score_label} out of 1")
+    with st.expander("View bulletin data"):
         RenderFlowTable(observed + forecast)
 
 
 def RenderBacktest(backtest: list[flowRow]) -> None:
-    st.header("La prévision aurait-elle suivi le débit observé ?", anchor=False)
+    st.header("How closely did the forecast match observed flow?", anchor=False)
     st.caption(
-        "Test rétrospectif sur une période fictive. La zone ombrée représente la plage p10–p90."
+        "Backtest for a fictional period. The shaded area shows the p10–p90 prediction interval."
     )
     RenderFlowChart(
         backtest,
         backtest,
-        "Comparaison des débits observés et prévus sur une période fictive.",
+        "Observed and forecast river flow for a fictional period.",
     )
     error = mean(abs(row["estimate"] - row["observed"]) for row in backtest)
     coverage = mean(row["p10"] <= row["observed"] <= row["p90"] for row in backtest)
-    error_label = f"{error:.2f}".replace(".", ",")
-    st.write(f"Erreur absolue moyenne · **{error_label} m³/s**")
-    st.write(f"Observations dans la plage p10–p90 · **{coverage:.0%}**")
-    with st.expander("Consulter les débits du test"):
+    error_label = f"{error:.2f}"
+    st.write(f"Mean absolute error · **{error_label} m³/s**")
+    st.write(f"Observations within the p10–p90 interval · **{coverage:.0%}**")
+    with st.expander("View backtest data"):
         RenderFlowTable(backtest)
 
 
 def RenderFlowTable(rows: list[flowRow]) -> None:
     columns = {
         "date": "Date",
-        "observed": "Observé (m³/s)",
-        "estimate": "Prévu (m³/s)",
+        "observed": "Observed (m³/s)",
+        "estimate": "Forecast (m³/s)",
         "p10": "p10 (m³/s)",
         "p90": "p90 (m³/s)",
     }
     st.table(
         {label: [row.get(field) for row in rows] for field, label in columns.items()},
         hide_index=True,
-        alt="Valeurs quotidiennes du graphique en mètres cubes par seconde.",
+        alt="Daily flow values from the chart in cubic meters per second.",
     )

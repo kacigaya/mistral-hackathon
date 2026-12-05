@@ -5,20 +5,20 @@ import streamlit as st
 from views.copilot import RenderCopilot
 from views.forecast import RenderBacktest, RenderForecast
 
-st.set_page_config(page_title="Bulletin sécheresse", layout="wide")
-st.title("Bulletin sécheresse", anchor=False)
-st.caption("Données d’exemple · Station fictive")
+st.set_page_config(page_title="Drought bulletin", layout="wide")
+st.title("Drought bulletin", anchor=False)
+st.caption("Sample data · Fictional monitoring station")
 
 sample_path = Path(__file__).parent / "data" / "samples" / "river.json"
 try:
     sample = json.loads(sample_path.read_text(encoding="utf-8"))
 except (OSError, ValueError):
     st.error(
-        "Impossible de lire le scénario d’exemple. Vérifiez le fichier river.json, puis rechargez la page."
+        "Could not load the sample scenario. Check river.json and reload the page."
     )
     st.stop()
 
-bulletin, backtest = st.tabs(["Bulletin", "Test rétrospectif"])
+bulletin, backtest = st.tabs(["Bulletin", "Backtest"])
 with bulletin:
     RenderForecast(
         sample["observed"],

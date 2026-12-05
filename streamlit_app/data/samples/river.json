@@ -36,8 +36,8 @@
     {"date": "2025-07-20", "observed": 4.4, "p10": 4.1, "estimate": 4.5, "p90": 5.1}
   ],
   "draft": [
-    "Dans cet exemple, la borne basse passe sous le seuil fictif le 12 août.",
-    "Vérifier l’humidité du sol avant le prochain arrosage et cibler les parcelles qui en ont besoin.",
-    "Vérifier les restrictions locales sur VigiEau avant de modifier les prélèvements."
+    "In this example, the lower forecast bound falls below the sample threshold on August 12.",
+    "Check soil moisture before the next irrigation and water the plots that need it.",
+    "Check local water restrictions on VigiEau before changing withdrawals."
   ]
 }

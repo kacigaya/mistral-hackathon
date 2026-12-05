@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS stations
     lat          Float64,
     lon          Float64,
     area_km2     Nullable(Float64),
-    source       LowCardinality(String)
+    source       LowCardinality(String),
+    hypso        Array(Float64) DEFAULT []   -- 101 elevation quantiles (m), for CemaNeige
 )
 ENGINE = ReplacingMergeTree
 ORDER BY station_id;
@@ -105,3 +106,20 @@ CREATE TABLE IF NOT EXISTS restrictions
 )
 ENGINE = ReplacingMergeTree(loaded_at)
 ORDER BY (station_id, checked_at, zone_id);
+
+-- GR6J-CemaNeige benchmark runs, driven by observed weather (see benchmark/).
+CREATE TABLE IF NOT EXISTS benchmarks
+(
+    run_id        UUID,
+    station_id    String,
+    issued_at     Date,                   -- calibration uses flows up to this date only
+    target_date   Date,
+    q_sim         Float64,                -- simulated flow (m3/s)
+    model         LowCardinality(String), -- gr6j-cemaneige
+    calib_start   Date,
+    calib_kge     Float64,
+    params        Array(Float64),         -- X1..X6, CTG, Kf
+    created_at    DateTime DEFAULT now()
+)
+ENGINE = MergeTree
+ORDER BY (station_id, issued_at, target_date);

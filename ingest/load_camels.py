@@ -26,6 +26,9 @@ def read_attr(z: zipfile.ZipFile, name: str) -> pd.DataFrame:
 def stations() -> pd.DataFrame:
     with zipfile.ZipFile(ATTR) as z:
         df = read_attr(z, "CAMELS_FR_station_general_attributes.csv")
+        topo = read_attr(z, "CAMELS_FR_topography_quantiles_attributes.csv")
+    hypso = (topo.sort_values(["sta_code_h3", "top_qnt_quant"])
+             .groupby("sta_code_h3")["top_qnt_altitude"].apply(lambda a: [float(v) for v in a]))
     label = df["sta_label"].fillna("")
     return pd.DataFrame({
         "station_id": df["sta_code_h3"],
@@ -36,6 +39,7 @@ def stations() -> pd.DataFrame:
         "lon": df["sta_x_w84"].astype(float),
         "area_km2": df["sta_area_snap"].astype(float),
         "source": "camels-fr",
+        "hypso": df["sta_code_h3"].map(hypso).apply(lambda h: h if isinstance(h, list) else []),
     })
 
 

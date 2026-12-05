@@ -12,11 +12,13 @@ session.headers["User-Agent"] = "mistral-hackathon-ingest"
 
 
 def get_json(url: str, params: dict, tries: int = 5, timeout: int = 60):
-    """GET with retries on network errors, 429 and 5xx."""
-    for attempt in range(tries):
+    """GET with retries on network errors and 5xx; waits out 429 quotas (up to 15 minutes)."""
+    attempt = waits = 0
+    while True:
         try:
             r = session.get(url, params=params, timeout=timeout)
-            if r.status_code == 429:  # per-minute quota (Open-Meteo): wait for the next minute
+            if r.status_code == 429 and waits < 15:  # per-minute quota (Open-Meteo)
+                waits += 1
                 time.sleep(65)
                 continue
             if r.status_code >= 500:
@@ -26,11 +28,13 @@ def get_json(url: str, params: dict, tries: int = 5, timeout: int = 60):
         except requests.HTTPError as e:
             if e.response is not None and 400 <= e.response.status_code < 500:
                 raise  # client errors will not succeed on retry
-            if attempt == tries - 1:
+            attempt += 1
+            if attempt >= tries:
                 raise
             time.sleep(2 ** attempt * 3)
         except (requests.RequestException, ValueError):
-            if attempt == tries - 1:
+            attempt += 1
+            if attempt >= tries:
                 raise
             time.sleep(2 ** attempt * 3)
 

@@ -29,6 +29,7 @@ def _client():
         password=os.environ["CLICKHOUSE_PASSWORD"],
         database=os.environ.get("CLICKHOUSE_DATABASE", "default"),
         secure=True,
+        autogenerate_session_id=False,
     )
 
 
@@ -43,8 +44,14 @@ def forecast_stations() -> list[dict]:
     return [{"station_id": r[0], "name": r[1] or r[0]} for r in rows]
 
 
+@st.cache_data(ttl=300)
+def benchmarks_available() -> bool:
+    row = _client().query("EXISTS TABLE benchmarks").first_row
+    return bool(row and row[0])
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
-def load(station_id: str) -> dict:
+def load(station_id: str) -> dict | None:
     """Latest Timestral run for a station, plus the observations around it."""
     ch = _client()
     params = {"s": station_id}
@@ -53,6 +60,8 @@ def load(station_id: str) -> dict:
         "ORDER BY created_at DESC LIMIT 1",
         parameters=params,
     ).first_row
+    if run is None:
+        return None
     run_id, issued_at, model = run
     params |= {"r": run_id, "d": issued_at}
 
@@ -135,13 +144,13 @@ def past_runs(station_id: str) -> list[tuple]:
     """(issued_at, horizon) of every stored Timestral or GR6J run with observed days, newest
     issue first. The horizon is cut at the last observed day."""
     last = last_observed(station_id)
+    gr6j = (" UNION ALL SELECT issued_at, max(target_date) - issued_at FROM benchmarks"
+            " WHERE station_id = {s:String} GROUP BY run_id, issued_at") if benchmarks_available() else ""
     rows = _client().query(
         "SELECT issued_at, max(h) FROM ("
         " SELECT issued_at, max(target_date) - issued_at AS h FROM forecasts"
         " WHERE station_id = {s:String} GROUP BY run_id, issued_at"
-        " UNION ALL SELECT issued_at, max(target_date) - issued_at FROM benchmarks"
-        " WHERE station_id = {s:String} GROUP BY run_id, issued_at"
-        ") WHERE issued_at < {d:Date} GROUP BY issued_at ORDER BY issued_at DESC",
+        f"{gr6j}) WHERE issued_at < {{d:Date}} GROUP BY issued_at ORDER BY issued_at DESC",
         parameters={"s": station_id, "d": last},
     ).result_rows
     return [(d, int(min(h, (last - d).days))) for d, h in rows if 1 <= min(h, (last - d).days) <= 90]

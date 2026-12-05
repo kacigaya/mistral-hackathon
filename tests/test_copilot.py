@@ -6,12 +6,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from httpx2 import Response
+
 os.environ.update(
     {"MISTRAL_API_KEY": "", "LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "streamlit_app"))
 
-from copilot import agent, tools
+from copilot import agent, fluvial, services, tools
 
 FORECAST_ROWS = [
     {
@@ -239,6 +241,97 @@ class agentTest(unittest.TestCase):
         )
 
 
+class SavedDraftTest(unittest.TestCase):
+    @patch("copilot.services.query")
+    def testRestoresDraftIdentityAndScopesSelection(self, query):
+        query.return_value = [{
+            "draft_id": DRAFT["run_id"],
+            "station_id": DRAFT["station_id"],
+            "langfuse_trace_id": DRAFT["trace_id"],
+            "content": json.dumps({"run_id": "wrong", "trace_id": "wrong", "summary": "Check flow."}),
+        }]
+        self.assertEqual(
+            services.latest_draft(DRAFT["station_id"]), {**DRAFT, "summary": "Check flow."}
+        )
+        self.assertEqual(query.call_args.args[1], {
+            "station_id": DRAFT["station_id"], "plan_type": "water", "vessel_key": "",
+        })
+        query.return_value = []
+        self.assertIsNone(services.latest_draft(DRAFT["station_id"], "freycinet"))
+        self.assertEqual(query.call_args.args[1], {
+            "station_id": DRAFT["station_id"], "plan_type": "fluvial", "vessel_key": "freycinet",
+        })
+
+    @patch("copilot.services.query")
+    def testRejectsWrongStationOrInvalidRecord(self, query):
+        for station_id, content in (("WRONG", "{}"), (DRAFT["station_id"], "[]")):
+            with self.subTest(station=station_id, content=content):
+                query.return_value = [{"station_id": station_id, "content": content}]
+                with self.assertRaises(ValueError):
+                    services.latest_draft(DRAFT["station_id"])
+
+
+class FluvialDraftTest(unittest.TestCase):
+    @patch("copilot.agent.MODEL", "mistral-large-4-0")
+    @patch("copilot.services.save_output")
+    @patch("copilot.tools.query", return_value=FORECAST_ROWS)
+    @patch("copilot.services.mistral")
+    def testDraftUsesStationForecastAndStaysPending(self, mistral, query, save_output):
+        days = [
+            {"date": row["date"], "action": "check_depth", "advice": "Check channel depth."}
+            for row in FORECAST_ROWS
+        ]
+        plan = {"summary": "Check depths before dispatch.", "days": days}
+        complete = mistral.return_value.chat.complete
+        gateway_error = agent.MistralError("Gateway error", Response(520))
+        complete.side_effect = [
+            gateway_error,
+            response(calls=[("call-1", "submit_plan", json.dumps(plan))]),
+        ]
+
+        draft = fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
+
+        self.assertEqual(query.call_args.args[1], {"station_id": "A105003001"})
+        self.assertEqual(complete.call_count, 2)
+        save_output.assert_called_once()
+        self.assertEqual(complete.call_args.kwargs["model"], agent.MODEL)
+        self.assertEqual(complete.call_args.kwargs["reasoning_effort"], "low")
+        evidence = json.loads(complete.call_args.kwargs["messages"][1]["content"])
+        self.assertEqual(evidence["vessel"], "Freycinet (300 t)")
+        self.assertEqual(draft["forecast"]["steps"][0]["p10"], 2.9)
+        self.assertEqual(draft["days"], days)
+        self.assertEqual(draft["status"], "draft")
+        _, station, kind, content, status, _ = save_output.call_args.args
+        self.assertEqual((station, kind, status), ("A105003001", "plan", "draft"))
+        self.assertEqual(json.loads(content)["days"], days)
+
+        save_output.reset_mock()
+        for error, attempts in ((gateway_error, 2), (agent.MistralError("Unauthorized", Response(401)), 1)):
+            with self.subTest(status=error.status_code):
+                complete.reset_mock()
+                complete.side_effect = error
+                with self.assertRaises(agent.MistralError):
+                    fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
+                self.assertEqual(complete.call_count, attempts)
+                save_output.assert_not_called()
+        complete.side_effect = None
+        for invalid_days in ([days[0], days[0]], [{**days[0], "action": "sail"}, days[1]]):
+            with self.subTest(days=invalid_days):
+                complete.return_value = response(calls=[
+                    ("call-2", "submit_plan", json.dumps({**plan, "days": invalid_days}))
+                ])
+                with self.assertRaises(tools.ToolError):
+                    fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
+        save_output.assert_not_called()
+
+        query.return_value = []
+        complete.reset_mock()
+        with self.assertRaisesRegex(tools.ToolError, "No Timestral forecast"):
+            fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
+        complete.assert_not_called()
+        save_output.assert_not_called()
+
+
 @patch.dict(
     os.environ, {"COPILOT_REVIEWER": "Alex", "COPILOT_REVIEWER_PASSCODE": "s3cret"}
 )
@@ -251,6 +344,13 @@ class reviewTest(unittest.TestCase):
             save_output.call_args.args[2:5], ("decision", "approved", "approved")
         )
         self.assertEqual(save_output.call_args.kwargs["reviewer"], "Alex")
+
+    @patch("copilot.services.decision", return_value=None)
+    @patch.object(agent.tracer, "flush", side_effect=RuntimeError("Trace unavailable"))
+    def testTraceFailureKeepsSavedDecision(self, _, __, save_output):
+        with self.assertLogs("copilot.agent", level="WARNING"):
+            self.assertEqual(agent.review(DRAFT, False, "Alex", "s3cret"), "rejected")
+        save_output.assert_called_once()
 
     @patch("copilot.services.decision", return_value=None)
     def testOtherReviewerIsRejected(self, _, save_output):

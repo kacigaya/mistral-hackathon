@@ -80,7 +80,7 @@ For ClickHouse mode and local Timestral inference:
    .venv/bin/uvicorn forecast_server.app:app --env-file .env --host 127.0.0.1 --port 8000
    ```
 
-3. Follow the [ClickHouse and tunnel setup](AGENTS.md#timestral-28m-and-clickhouse). Install SciPy for the optional hydrology and outlook scripts.
+3. Follow the [ClickHouse and tunnel setup](AGENTS.md#timestral-28m-and-clickhouse). Install SciPy with `uv pip install --python .venv/bin/python scipy` to use the optional Chat'eau storm forecast, GR6J benchmark, or outlook scripts.
 
 Run the test suite:
 

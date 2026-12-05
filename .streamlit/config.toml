@@ -18,17 +18,17 @@ url = "app/static/fonts/AlloVariable.woff2"
 weight = "100 900"
 
 [theme.light]
-backgroundColor = "#F8FAFC"
-secondaryBackgroundColor = "#E8EEF6"
-textColor = "#17263A"
-primaryColor = "#1D4ED8"
-codeTextColor = "#17263A"
-chartCategoricalColors = ["#334155", "#1D4ED8", "#A66520"]
+backgroundColor = "#F7FAFF"
+secondaryBackgroundColor = "#EBF3FF"
+textColor = "#0A1227"
+primaryColor = "#1478F0"
+codeTextColor = "#0A1227"
+chartCategoricalColors = ["#0A1227", "#1478F0", "#A66520"]
 
 [theme.dark]
 backgroundColor = "#10151D"
 secondaryBackgroundColor = "#1C2533"
 textColor = "#F1F5F9"
-primaryColor = "#3A6CE6"
+primaryColor = "#50BCFE"
 codeTextColor = "#F1F5F9"
-chartCategoricalColors = ["#CBD5E1", "#60A5FA", "#F5B968"]
+chartCategoricalColors = ["#CBD5E1", "#50BCFE", "#F5B968"]

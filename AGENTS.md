@@ -51,5 +51,26 @@ uv pip install --python .venv/bin/python -r streamlit_app/requirements.txt
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
+`tests/test_france_map.py` uses pytest-style tests, and `unittest` does not collect them. To run every test, install pytest in the virtual environment and run it:
+
+```sh
+uv pip install --python .venv/bin/python pytest
+.venv/bin/python -m pytest tests
+```
+
 The app listens on `127.0.0.1:8501` by default. Stop the app before using the same terminal for tests, or use a second terminal.
-The sample in `streamlit_app/data/samples/river.json` contains fictional flow observations, forecasts, and a prepared draft. It runs offline. The draft stays pending for the session. Connect the shared ClickHouse results and the teammate's review decision when they are available.
+Use **Theme** in the top-right menu to choose **System**, **Light**, or **Dark**.
+The sample in `streamlit_app/data/samples/river.json` contains fictional flow observations, forecasts, and a prepared draft. It runs offline. The draft stays pending for the session.
+
+### Copilot
+
+The copilot runs live when `.env` sets `MISTRAL_API_KEY`, `CLICKHOUSE_HOST`, and `CLICKHOUSE_PASSWORD`. Otherwise the app shows the offline sample draft. The copilot uses the station picked on the Map tab. `COPILOT_STATION_ID` sets the default station. The app accepts only station codes from `streamlit_app/data/geo/france_stations.csv`. Code is in `streamlit_app/copilot/`.
+
+1. Mistral Large 4 (`mistral-large-4-0`) calls narrow tools: Timestral forecasts, observations, and anomaly scores from ClickHouse, VigiEau restrictions, and the Open-Meteo rain forecast. The station is fixed by the server, not by the model.
+2. The model must finish with `submit_plan`. The app adds its own data gap for each failed tool and for a skipped VigiEau check. The `rule_checked_restrictions` score shows whether VigiEau was read. The run stops after 8 rounds.
+3. The app stores the draft in `agent_outputs` with `kind = 'plan'` and `status = 'draft'`.
+4. Langfuse records each model call, tool call, and SQL query in one trace. It also records rule checks, a `mistral-small-latest` judge score, and the reviewer decision. Tracing is off when `LANGFUSE_PUBLIC_KEY` is empty.
+5. Rule 5 is in code only, not in the UI. `agent.review()` lets only the person named in `COPILOT_REVIEWER`, with the passcode in `COPILOT_REVIEWER_PASSCODE`, approve or reject a draft. It writes a `kind = 'decision'` row. The first decision is final.
+6. The app shows each draft as a day-by-day table with the day name, the action, a plain-language reason, rain, and the likely river flow range. It also shows a river flow chart and a rain chart. The numbers come from the tools, not from the model's text.
+
+Limits: the reviewer check is a shared passcode, not per-user authentication. Use Streamlit OIDC login if the app becomes public. A lock stops duplicate decisions inside one app process only. With several app processes, two decisions can still race; the app then shows the earliest row. The rain tool covers the Timestral forecast window. For a past window it returns observed rain from the Open-Meteo archive, not the forecast that was available then. VigiEau returns only today's restrictions, even for a past window.

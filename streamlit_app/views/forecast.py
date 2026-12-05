@@ -27,7 +27,7 @@ def RenderFlowChart(
     )
     flow = "River flow (m³/s)"
     range_data = alt.Chart(alt.Data(values=forecast))
-    band = range_data.mark_area(color="#17655C", opacity=0.16).encode(
+    band = range_data.mark_area(color="#3B82F6", opacity=0.22).encode(
         x=date,
         y=alt.Y("p10:Q", title=flow, scale=alt.Scale(zero=False)),
         y2="p90:Q",
@@ -63,7 +63,7 @@ def RenderFlowChart(
     if threshold is not None:
         rule = (
             alt.Chart(alt.Data(values=[{"threshold": threshold}]))
-            .mark_rule(color="#935214", strokeWidth=2, strokeDash=[2, 3])
+            .mark_rule(color="#A66520", strokeWidth=2, strokeDash=[2, 3])
             .encode(y=alt.Y("threshold:Q", title=flow, scale=alt.Scale(zero=False)))
         )
         chart += rule

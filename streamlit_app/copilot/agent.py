@@ -137,7 +137,9 @@ def usage(response: Any) -> dict[str, int]:
     }
 
 
-def complete(messages: list[dict[str, Any]]) -> dict[str, Any]:
+def complete(
+    messages: list[dict[str, Any]], tool_specs: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     with tracer.start_as_current_observation(
         name="mistral-large",
         as_type="generation",
@@ -148,7 +150,7 @@ def complete(messages: list[dict[str, Any]]) -> dict[str, Any]:
         response = services.mistral().chat.complete(
             model=MODEL,
             messages=messages,
-            tools=[*specs(), submit_spec()],
+            tools=tool_specs if tool_specs is not None else [*specs(), submit_spec()],
             tool_choice="any",
             temperature=0.2,
             timeout_ms=TIMEOUT_MS,

@@ -6,7 +6,12 @@ from clickhouse_connect.driver.exceptions import ClickHouseError
 from copilot import agent, services
 
 
-def RenderCopilot(draft: list[str], farmer: dict[str, Any]) -> None:
+def RenderCopilot(
+    draft: list[str],
+    farmer: dict[str, Any],
+    station_id: str | None,
+    station_name: str | None,
+) -> None:
     with st.container(border=True):
         st.header("Water-saving plan", anchor=False)
         st.write(
@@ -15,14 +20,16 @@ def RenderCopilot(draft: list[str], farmer: dict[str, Any]) -> None:
         if not services.live():
             RenderSampleDraft(draft)
             return
+        if station_id is None:
+            st.info("Pick a river station on the Map tab to draft a plan.")
+            return
+        st.caption(f"Station · {station_name} · {station_id}")
         if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
             st.caption("Langfuse keys are missing. Tracing is off.")
         if st.button("Draft a water-saving plan", type="primary"):
             with st.spinner("Mistral Large 4 is reading the forecast…"):
                 try:
-                    st.session_state["copilot_draft"] = agent.run(
-                        os.environ["COPILOT_STATION_ID"], farmer
-                    )
+                    st.session_state["copilot_draft"] = agent.run(station_id, farmer)
                 except (agent.CopilotError, ClickHouseError, *agent.MODEL_ERRORS):
                     st.error("Could not draft the plan. Check the trace and try again.")
         if "copilot_draft" in st.session_state:
@@ -51,6 +58,7 @@ def RenderDraft(draft: dict[str, Any]) -> None:
     else:
         st.error(f"Rejected by {decision['reviewer']}")
     st.caption(
+        f"Station {draft['station_id']} · "
         f"Timestral forecast issued {draft['forecast_issued_at'] or 'unknown'} · "
         f"{draft['horizon_days'] or 0}-day horizon"
     )

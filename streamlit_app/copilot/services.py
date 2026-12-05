@@ -15,7 +15,6 @@ LIVE_SETTINGS = (
     "MISTRAL_API_KEY",
     "CLICKHOUSE_HOST",
     "CLICKHOUSE_PASSWORD",
-    "COPILOT_STATION_ID",
 )
 
 tracer = Langfuse(tracing_enabled=bool(os.environ.get("LANGFUSE_PUBLIC_KEY")))

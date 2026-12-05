@@ -51,12 +51,19 @@ uv pip install --python .venv/bin/python -r streamlit_app/requirements.txt
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
+`tests/test_france_map.py` uses pytest-style tests, and `unittest` does not collect them. To run every test, install pytest in the virtual environment and run it:
+
+```sh
+uv pip install --python .venv/bin/python pytest
+.venv/bin/python -m pytest tests
+```
+
 The app listens on `127.0.0.1:8501` by default. Stop the app before using the same terminal for tests, or use a second terminal.
 The sample in `streamlit_app/data/samples/river.json` contains fictional flow observations, forecasts, and a prepared draft. It runs offline. The draft stays pending for the session.
 
 ### Copilot
 
-The copilot runs live when `.env` sets `MISTRAL_API_KEY`, `CLICKHOUSE_HOST`, `CLICKHOUSE_PASSWORD`, and `COPILOT_STATION_ID`. Otherwise the app shows the offline sample draft. Code is in `streamlit_app/copilot/`.
+The copilot runs live when `.env` sets `MISTRAL_API_KEY`, `CLICKHOUSE_HOST`, and `CLICKHOUSE_PASSWORD`. Otherwise the app shows the offline sample draft. The copilot uses the station picked on the Map tab. `COPILOT_STATION_ID` sets the default station. The app accepts only station codes from `streamlit_app/data/geo/france_stations.csv`. Code is in `streamlit_app/copilot/`.
 
 1. Mistral Large 4 (`mistral-large-4-0`) calls narrow tools: Timestral forecasts, observations, and anomaly scores from ClickHouse, VigiEau restrictions, and the Open-Meteo rain forecast. The station is fixed by the server, not by the model.
 2. The model must finish with `submit_plan`. The app adds its own data gap for each failed tool and for a skipped VigiEau check. The `rule_checked_restrictions` score shows whether VigiEau was read. The run stops after 8 rounds.

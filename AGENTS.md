@@ -20,3 +20,10 @@ For breaking changes, add `!` before the colon or add a `BREAKING CHANGE:` foote
 4. In Checks, give each check its own bullet. Include the command or test, its result, and the count when available. List any check you skipped and why. Remove Screenshots when there are no screenshots.
 5. Check the title, description, and attachments for secrets and private details. Apply any matching labels that already exist.
 6. Ask one of the other three contributors for review. Resolve review feedback and wait for required checks before merging. Squash merge and use the Conventional Commit PR title for the squash commit.
+
+## Project requirements
+
+- Use Timestral for every forecast and anomaly score. Invoke the model from ClickHouse SQL and run inference zero-shot. Include lower and upper prediction bounds for each forecast step. Support CPU-only inference and download the 837 MB Timestral-209M weights early in setup. [Timestral](https://github.com/mistralai/timestral)
+- Use Mistral Large 4 as the orchestrating agent. It plans, delegates, and makes decisions with a 1M-token context window. Sub-agents can use smaller Mistral models. [Mistral Large 4](https://docs.mistral.ai/models/mistral-large-4-0.md)
+- Store source data, forecasts, and agent outputs in ClickHouse. Run forecasting from ClickHouse SQL. [ClickHouse](https://clickhouse.com/docs)
+- Use Langfuse to trace every prompt, tool call, and SQL query. Record evaluation scores in Langfuse. [Langfuse](https://langfuse.com/docs)

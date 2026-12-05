@@ -6,6 +6,7 @@ toolbarMode = "minimal"
 
 [server]
 address = "127.0.0.1"
+enableStaticServing = true
 
 [theme]
 base = "light"
@@ -13,5 +14,11 @@ backgroundColor = "#F8FAF7"
 secondaryBackgroundColor = "#E8F0EC"
 textColor = "#172E2C"
 primaryColor = "#17655C"
-headingFont = "serif"
+font = "Allo"
+headingFont = "Allo"
 chartCategoricalColors = ["#253B3A", "#17655C", "#935214"]
+
+[[theme.fontFaces]]
+family = "Allo"
+url = "app/static/fonts/AlloVariable.woff2"
+weight = "100 900"

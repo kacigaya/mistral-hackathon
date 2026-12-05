@@ -1,9 +1,13 @@
 import os
+from datetime import date
 from typing import Any
 
 import streamlit as st
 from clickhouse_connect.driver.exceptions import ClickHouseError
 from copilot import agent, services
+from views.forecast import RenderFlowChart
+
+ACTIONS = {"water": "Water", "water_less": "Water less", "skip": "Do not water"}
 
 
 def RenderCopilot(
@@ -40,30 +44,19 @@ def RenderSampleDraft(draft: list[str]) -> None:
     if st.button("Draft a water-saving plan", type="primary"):
         st.session_state["draft_visible"] = True
     if st.session_state.get("draft_visible"):
-        st.markdown("**Sample draft · Awaiting review**")
+        st.markdown("**Sample draft**")
         for step in draft:
             st.write(step)
 
 
 def RenderDraft(draft: dict[str, Any]) -> None:
-    try:
-        decision = services.decision(draft["run_id"])
-    except ClickHouseError:
-        st.error("Could not read the review decision from ClickHouse.")
-        return
-    if decision is None:
-        st.markdown("**Draft · Awaiting review**")
-    elif decision["status"] == "approved":
-        st.success(f"Approved by {decision['reviewer']}")
-    else:
-        st.error(f"Rejected by {decision['reviewer']}")
     st.caption(
         f"Station {draft['station_id']} · "
         f"Timestral forecast issued {draft['forecast_issued_at'] or 'unknown'} · "
         f"{draft['horizon_days'] or 0}-day horizon"
     )
-    for number, step in enumerate(draft["steps"], start=1):
-        st.markdown(f"{number}. {step}")
+    st.markdown(draft["summary"])
+    RenderDayPlan(draft)
     for gap in draft["data_gaps"]:
         st.warning(f"Data gap · {gap}")
     with st.expander("View evidence and checks"):
@@ -76,25 +69,50 @@ def RenderDraft(draft: dict[str, Any]) -> None:
             hide_index=True,
         )
         st.json({"checks": draft["checks"], "judge": draft["judge"]})
-    if decision is None:
-        RenderReview(draft)
 
 
-def RenderReview(draft: dict[str, Any]) -> None:
-    with st.form("review"):
-        st.markdown("**Rule 5 review**")
-        reviewer = st.text_input("Designated reviewer name")
-        passcode = st.text_input("Reviewer passcode", type="password")
-        approve = st.form_submit_button("Approve", type="primary")
-        reject = st.form_submit_button("Reject")
-    if not (approve or reject):
-        return
-    try:
-        agent.review(draft, approve, reviewer, passcode)
-    except agent.ReviewError as error:
-        st.error(str(error))
-        return
-    except ClickHouseError:
-        st.error("Could not save the decision to ClickHouse. Try again.")
-        return
-    st.rerun()
+def DayLabel(iso_date: str) -> str:
+    day = date.fromisoformat(iso_date)
+    return f"{day:%A} {day.day} {day:%b}"
+
+
+def RenderDayPlan(draft: dict[str, Any]) -> None:
+    flow = {step["date"]: step for step in draft["forecast"]}
+    rain = {day["date"]: day["precipitation"] for day in draft["rain"]}
+    days = draft["days"]
+    st.table(
+        {
+            "Day": [DayLabel(day["date"]) for day in days],
+            "What to do": [ACTIONS[day["action"]] for day in days],
+            "Why": [day["advice"] for day in days],
+            "Rain (mm)": [rain.get(day["date"]) for day in days],
+            "River flow (m³/s)": [
+                f"{flow[day['date']]['p10']:.2f} to {flow[day['date']]['p90']:.2f}"
+                if day["date"] in flow
+                else None
+                for day in days
+            ],
+        },
+        hide_index=True,
+        alt="Day-by-day watering plan with rain and the likely river flow range.",
+    )
+    st.caption("River flow shows the likely range, from low to high.")
+    if draft["forecast"]:
+        st.subheader("River flow", anchor=False)
+        RenderFlowChart(
+            draft["observed"],
+            draft["forecast"],
+            "Observed river flow and the forecast likely range for the plan days.",
+        )
+    if draft["rain"]:
+        st.subheader("Rain", anchor=False)
+        st.bar_chart(
+            {
+                "Day": [DayLabel(day["date"]) for day in draft["rain"]],
+                "Rain (mm)": [day["precipitation"] for day in draft["rain"]],
+            },
+            x="Day",
+            y="Rain (mm)",
+            sort=False,
+            height=220,
+        )

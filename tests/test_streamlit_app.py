@@ -19,14 +19,33 @@ LIVE = {
     "CLICKHOUSE_HOST": "test",
     "CLICKHOUSE_PASSWORD": "test",
     "COPILOT_STATION_ID": "O001004003",
-    "COPILOT_REVIEWER": "Alex",
-    "COPILOT_REVIEWER_PASSCODE": "s3cret",
 }
 DRAFT = {
     "run_id": "6f1c1b8e-8c55-4c3a-9b8b-3f0c6f1e2a10",
     "station_id": "O001004003",
     "trace_id": "0" * 32,
-    "steps": ["Water at night."],
+    "summary": "The river stays low. Keep your usual water.",
+    "days": [
+        {
+            "date": "2025-08-13",
+            "action": "water_less",
+            "advice": "Water less. The river is low.",
+        },
+        {
+            "date": "2025-08-14",
+            "action": "skip",
+            "advice": "Do not water. 19 mm of rain is expected.",
+        },
+    ],
+    "forecast": [
+        {"date": "2025-08-13", "p10": 2.3, "estimate": 2.7, "p90": 3.1},
+        {"date": "2025-08-14", "p10": 2.2, "estimate": 2.6, "p90": 3.0},
+    ],
+    "observed": [{"date": "2025-08-12", "observed": 2.9}],
+    "rain": [
+        {"date": "2025-08-13", "precipitation": 0.0},
+        {"date": "2025-08-14", "precipitation": 19.1},
+    ],
     "evidence": [{"date": "2025-08-12", "p10": 2.3, "p90": 3.1}],
     "data_gaps": ["VigiEau did not answer."],
     "extra_withdrawal_m3": 0,
@@ -69,57 +88,37 @@ class streamlitDemoTest(unittest.TestCase):
         self.assertIn("0.16 m³/s", metrics[0].value)
         self.assertIn("86%", metrics[1].value)
 
-    def testDraftRemainsPendingAfterRerun(self):
+    def testSampleDraftStaysAfterRerun(self):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
-        self.assertFalse(any("Awaiting review" in item.value for item in app.markdown))
+        self.assertFalse(any("Sample draft" in item.value for item in app.markdown))
         app.button[0].click().run()
         self.assertFalse(app.exception)
-        self.assertTrue(any("Awaiting review" in item.value for item in app.markdown))
+        self.assertTrue(any("Sample draft" in item.value for item in app.markdown))
         app.run()
         self.assertFalse(app.exception)
-        self.assertTrue(any("Awaiting review" in item.value for item in app.markdown))
+        self.assertTrue(any("Sample draft" in item.value for item in app.markdown))
 
 
 @patch.dict(os.environ, LIVE)
 @patch("copilot.agent.run", return_value=DRAFT)
 class liveCopilotTest(unittest.TestCase):
-    def testApprovedOnlyAfterDesignatedDecision(self, run):
-        decisions = []
-        with (
-            patch(
-                "copilot.services.decision",
-                side_effect=lambda _: decisions[0] if decisions else None,
-            ),
-            patch(
-                "copilot.services.save_output",
-                side_effect=lambda *args, reviewer: decisions.append(
-                    {"status": args[4], "reviewer": reviewer}
-                ),
-            ),
-        ):
-            app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
-            app.button[0].click().run()
-            run.assert_called_once_with("O001004003", ANY)
-            self.assertTrue(
-                any("Awaiting review" in item.value for item in app.markdown)
-            )
-            self.assertIn("VigiEau did not answer.", app.warning[1].value)
-
-            app.text_input[0].input("alex")
-            app.text_input[1].input("guess")
-            next(b for b in app.button if b.label == "Approve").click().run()
-            self.assertIn("designated reviewer", app.error[0].value)
-            self.assertEqual(decisions, [])
-            self.assertFalse(app.success)
-
-            app.text_input[1].input("s3cret")
-            next(b for b in app.button if b.label == "Approve").click().run()
-            self.assertFalse(app.exception)
-            self.assertEqual(decisions, [{"status": "approved", "reviewer": "Alex"}])
-            self.assertEqual(app.success[0].value, "Approved by Alex")
-            self.assertFalse(
-                any("Awaiting review" in item.value for item in app.markdown)
-            )
+    def testLiveDraftShowsDayPlanWithoutReviewer(self, run):
+        app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
+        app.button[0].click().run()
+        self.assertFalse(app.exception)
+        run.assert_called_once_with("O001004003", ANY)
+        self.assertIn("VigiEau did not answer.", app.warning[1].value)
+        plan = next(t.value for t in app.table if "Day" in t.value.columns)
+        self.assertEqual(list(plan["Day"]), ["Wednesday 13 Aug", "Thursday 14 Aug"])
+        self.assertEqual(list(plan["What to do"]), ["Water less", "Do not water"])
+        self.assertEqual(
+            list(plan["River flow (m³/s)"]), ["2.30 to 3.10", "2.20 to 3.00"]
+        )
+        self.assertEqual(len(app.get("vega_lite_chart")), 4)
+        self.assertFalse(app.text_input)
+        self.assertEqual([b.label for b in app.button], ["Draft a water-saving plan"])
+        page = " ".join(item.value for item in [*app.markdown, *app.caption])
+        self.assertNotIn("review", page.lower())
 
     def testMapSelectionChoosesStation(self, run):
         app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()

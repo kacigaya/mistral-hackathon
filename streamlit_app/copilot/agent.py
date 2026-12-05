@@ -24,11 +24,21 @@ SUBMIT = "submit_plan"
 PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "steps": {
+        "summary": {"type": "string", "maxLength": 300},
+        "days": {
             "type": "array",
-            "items": {"type": "string", "maxLength": 400},
+            "items": {
+                "type": "object",
+                "properties": {
+                    "date": {"type": "string"},
+                    "action": {"enum": ["water", "water_less", "skip"]},
+                    "advice": {"type": "string", "maxLength": 200},
+                },
+                "required": ["date", "action", "advice"],
+                "additionalProperties": False,
+            },
             "minItems": 1,
-            "maxItems": 6,
+            "maxItems": 14,
         },
         "evidence": {
             "type": "array",
@@ -52,7 +62,13 @@ PLAN_SCHEMA: dict[str, Any] = {
         },
         "extra_withdrawal_m3": {"type": "number", "minimum": 0},
     },
-    "required": ["steps", "evidence", "data_gaps", "extra_withdrawal_m3"],
+    "required": [
+        "summary",
+        "days",
+        "evidence",
+        "data_gaps",
+        "extra_withdrawal_m3",
+    ],
     "additionalProperties": False,
 }
 
@@ -68,22 +84,25 @@ VERDICT_SCHEMA: dict[str, Any] = {
 }
 
 SYSTEM_PROMPT = """You are a drought copilot for a farmer in France.
-Write a plain-language irrigation plan for the next 14 days that needs no extra water withdrawal.
+Make a day-by-day watering plan for the Timestral forecast window. The plan must need no extra water withdrawal.
 
 Rules:
-1. Call get_forecast and get_water_restrictions first. Use the other tools when they help.
-2. Base each step on tool results. Never invent numbers.
-3. Plan for the dates of the Timestral forecast window. Never move them to another date. Quote the p10 and p90 river flow for the days that matter, with dates as YYYY-MM-DD.
+1. Call get_forecast, get_water_restrictions and get_rain_forecast first. Use the other tools when they help.
+2. Base every day on tool results. Never invent numbers.
+3. Use the dates of the forecast window, as YYYY-MM-DD. Never move them to another date.
 4. Follow the VigiEau restrictions. Never advise more water than the farmer withdraws today.
 5. If a tool fails or data is missing, name the gap in data_gaps.
-6. Write at most 6 short steps. Use short sentences and simple words.
-7. Finish by calling submit_plan. Copy each evidence p10 and p90 value from get_forecast."""
+6. Write for a farmer, not an expert. Use short sentences and everyday words. Say "river flow", never "p10" or "p90".
+7. summary: one or two sentences about the whole period.
+8. days: one entry for each forecast day. action is water, water_less or skip. advice says what to do and why in one or two short sentences, for example "You can water early in the morning. No rain is expected." or "Do not water. 19 mm of rain is expected."
+9. evidence: copy the p10 and p90 values from get_forecast for the key days.
+10. Finish by calling submit_plan."""
 
 JUDGE_PROMPT = """You check a drought irrigation plan for a farmer.
 Compare the plan with the forecast and restrictions it received.
 Return JSON with these keys:
 - groundedness: 0 to 1. 1 means every claim matches the data.
-- clarity: 0 to 1. 1 means a farmer can act on each step without help.
+- clarity: 0 to 1. 1 means a farmer can act on each day without help.
 - no_extra_withdrawal: 1 if the plan needs no extra water withdrawal, else 0.
 - reason: one short sentence."""
 
@@ -233,7 +252,7 @@ def rule_checks(
     forecast = {
         step["date"]: step for step in results.get("get_forecast", {}).get("steps", [])
     }
-    grounded = all(
+    grounded = all(day["date"] in forecast for day in plan["days"]) and all(
         item["date"] in forecast
         and abs(forecast[item["date"]]["p10"] - item["p10"]) <= TOLERANCE
         and abs(forecast[item["date"]]["p90"] - item["p90"]) <= TOLERANCE
@@ -308,6 +327,20 @@ def run(station_id: str, farmer: dict[str, Any]) -> dict[str, Any]:
                 )
         forecast = results.get("get_forecast", {})
         record = {
+            "forecast": [
+                {
+                    "date": step["date"],
+                    "p10": step["p10"],
+                    "estimate": step["p50"],
+                    "p90": step["p90"],
+                }
+                for step in forecast.get("steps", [])
+            ],
+            "observed": [
+                {"date": day["date"], "observed": day["flow_m3s"]}
+                for day in results.get("get_observations", {}).get("days", [])
+            ],
+            "rain": results.get("get_rain_forecast", {}).get("days", []),
             **plan,
             "data_gaps": plan["data_gaps"] + missing_data(results),
             "forecast_issued_at": forecast.get("issued_at"),

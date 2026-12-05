@@ -1,3 +1,4 @@
+import json
 import os
 import uuid
 from functools import lru_cache
@@ -76,6 +77,34 @@ def save_output(
         clickhouse().insert(
             "agent_outputs", [list(row.values())], column_names=list(row)
         )
+
+
+def latest_draft(station_id: str, vessel_key: str = "") -> dict[str, Any] | None:
+    plan_type = "fluvial" if vessel_key else "water"
+    rows = query(
+        "SELECT toString(run_id) AS draft_id, station_id, langfuse_trace_id, content "
+        "FROM agent_outputs WHERE station_id = {station_id:String} "
+        "AND kind = 'plan' AND status = 'draft' "
+        "AND coalesce(nullIf(JSONExtractString(content, 'plan_type'), ''), 'water') "
+        "= {plan_type:String} "
+        "AND ({plan_type:String} = 'water' OR JSONExtractString(content, 'vessel_key') = {vessel_key:String}) "
+        "ORDER BY run_id IN (SELECT run_id FROM agent_outputs "
+        "WHERE station_id = {station_id:String} AND kind = 'decision'), "
+        "created_at DESC, run_id DESC LIMIT 1",
+        {"station_id": station_id, "plan_type": plan_type, "vessel_key": vessel_key},
+    )
+    if not rows:
+        return None
+    row = rows[0]
+    content = json.loads(row["content"])
+    if not isinstance(content, dict) or row["station_id"] != station_id:
+        raise ValueError("Invalid saved draft.")
+    return {
+        **content,
+        "run_id": row["draft_id"],
+        "station_id": row["station_id"],
+        "trace_id": row["langfuse_trace_id"],
+    }
 
 
 def decision(run_id: str) -> dict[str, Any] | None:

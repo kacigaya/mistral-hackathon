@@ -5,16 +5,21 @@ from pathlib import Path
 
 import live
 import streamlit as st
+from clickhouse_connect.driver.exceptions import ClickHouseError
+from views.backtest import RenderBacktestComparison
 from views.copilot import RenderCopilot
 from views.fluvial import RenderFluvialCopilot
 from views.forecast import RenderBacktest, RenderForecast
 from views.map import get_station_meta, load_france_stations, render_france_map
 
-st.set_page_config(page_title="Drought bulletin", layout="wide")
-st.title("Drought bulletin", anchor=False)
-
 APP_DIR = Path(__file__).parent
 LOGO_PATH = APP_DIR / "static" / "chateau-logo.png"
+
+st.set_page_config(
+    page_title="Chat'eau · Drought bulletin",
+    page_icon=str(LOGO_PATH) if LOGO_PATH.is_file() else None,
+    layout="wide",
+)
 
 with st.sidebar:
     source = st.segmented_control(
@@ -25,44 +30,7 @@ with st.sidebar:
         key="source",
     )
 
-if source == "ClickHouse":
-    if not live.configured():
-        st.error("ClickHouse is not configured. Fill CLICKHOUSE_HOST and CLICKHOUSE_PASSWORD in .env.")
-        st.stop()
-    try:
-        stations = live.forecast_stations()
-    except Exception as exc:  # network or auth problems should not crash the demo
-        st.error(f"Could not reach ClickHouse: {exc}")
-        st.stop()
-    if not stations:
-        st.info("No forecasts in ClickHouse yet. Run sql/forecast.sql first.")
-        st.stop()
-    names = {s["station_id"]: s["name"] for s in stations}
-    with st.sidebar:
-        station_id = st.selectbox(
-            "Station", list(names), format_func=lambda sid: f"{names[sid]} ({sid})"
-        )
-    data = live.load(station_id)
-    st.caption(
-        f"ClickHouse · {names[station_id]} · {data['model']} forecast issued {data['issued_at']}"
-    )
-    bulletin, backtest = st.tabs(["Bulletin", "Backtest"])
-    with bulletin:
-        RenderForecast(
-            data["observed"], data["forecast"], None, data["anomaly_score"], live=True
-        )
-        st.info("No water-saving plan in ClickHouse yet for this station.")
-    with backtest:
-        RenderBacktestComparison(station_id)
-    st.stop()
-
-st.caption("Sample data · Fictional monitoring station")
-
-st.set_page_config(
-    page_title="Chat'eau · Drought bulletin",
-    page_icon=str(LOGO_PATH) if LOGO_PATH.is_file() else None,
-    layout="wide",
-)
+live_source = source == "ClickHouse"
 
 
 @st.cache_data(show_spinner=False)
@@ -108,20 +76,38 @@ _render_brand_header()
 
 catalog = load_france_stations()
 stations = dict(zip(catalog["station_id"], catalog["name"]))
+available = set(stations)
+if live_source:
+    if not live.configured():
+        st.error("Set CLICKHOUSE_HOST and CLICKHOUSE_PASSWORD in .env to use ClickHouse.")
+        st.stop()
+    try:
+        available.intersection_update(row["station_id"] for row in live.forecast_stations())
+    except (ClickHouseError, OSError):
+        st.error("Could not load forecast stations from ClickHouse. Try again.")
+        st.stop()
+    if not available:
+        st.info("ClickHouse has no stored forecasts for the stations on the France map.")
+        st.stop()
+
 pilot_station = os.environ.get("COPILOT_STATION_ID", "")
 default_station = (
     st.session_state.get("last_station_id")
     or (pilot_station if pilot_station in stations else None)
 )
 active_station_id: str | None = st.session_state.get("active_station_id")
+if live_source and active_station_id not in available:
+    st.session_state["active_station_id"] = active_station_id = None
 
 if not active_station_id:
-    st.caption(
-        "Select any of France's 654 river stations on the map to open its 14-day flow forecast and water-saving plan."
-    )
+    if live_source:
+        st.caption("ClickHouse · The map shows stations with a stored forecast.")
+    else:
+        st.caption(f"Sample · Select any of France's {len(stations)} river stations to explore a fictional forecast.")
     picked_id, open_clicked = render_france_map(
         default_station,
         show_open_button=True,
+        available_station_ids=available if live_source else None,
     )
     if open_clicked and picked_id:
         st.session_state["active_station_id"] = picked_id
@@ -135,12 +121,25 @@ else:
 
     station_id = active_station_id if active_station_id in stations else None
     meta = get_station_meta(station_id) if station_id else None
+    data = sample
+    forecast_caption = "Sample forecast data"
+    if live_source and station_id:
+        try:
+            live_data = live.load(station_id)
+        except (ClickHouseError, OSError):
+            st.error("Could not load the station forecast from ClickHouse. Try again or pick another station.")
+            st.stop()
+        if live_data is None:
+            st.info("ClickHouse has no stored forecast for this station.")
+            st.stop()
+        data = live_data
+        forecast_caption = f"ClickHouse · {data['model']} issued {data['issued_at']}"
     if meta:
         st.title(meta["name"], anchor=False)
         st.caption(
             f"{meta['basin']} · {meta['station_id']} · "
             f"Catchment {meta['area_km2']:.1f} km² · Low-flow Q20 {meta['q20_m3_s']:.2f} m³/s · "
-            "Sample forecast data"
+            f"{forecast_caption}"
         )
     else:
         st.title("Drought bulletin", anchor=False)
@@ -149,10 +148,11 @@ else:
     bulletin, backtest = st.tabs(["Bulletin", "Backtest"])
     with bulletin:
         RenderForecast(
-            sample["observed"],
-            sample["forecast"],
-            sample["threshold"],
-            sample["anomaly_score"],
+            data["observed"],
+            data["forecast"],
+            data.get("threshold"),
+            data["anomaly_score"],
+            live=live_source,
         )
         sector = (
             st.segmented_control(
@@ -169,10 +169,20 @@ else:
             RenderFluvialCopilot(
                 station_id,
                 meta["name"] if meta else "Selected river",
-                sample["forecast"],
+                data["forecast"],
                 q20_val,
+                live_source=live_source,
             )
         else:
-            RenderCopilot(sample["draft"], farmer, station_id, stations.get(station_id))
+            RenderCopilot(sample, farmer, station_id, stations.get(station_id), live_source=live_source)
     with backtest:
-        RenderBacktest(sample["backtest"])
+        if live_source and station_id:
+            try:
+                if live.benchmarks_available():
+                    RenderBacktestComparison(station_id)
+                else:
+                    RenderBacktest(data["backtest"], f"the Timestral run issued {data['issued_at']}")
+            except (ClickHouseError, OSError):
+                st.error("Could not load the backtest from ClickHouse. Try again.")
+        else:
+            RenderBacktest(sample["backtest"])

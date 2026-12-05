@@ -29,6 +29,7 @@ def _client():
         password=os.environ["CLICKHOUSE_PASSWORD"],
         database=os.environ.get("CLICKHOUSE_DATABASE", "default"),
         secure=True,
+        autogenerate_session_id=False,
     )
 
 
@@ -43,8 +44,14 @@ def forecast_stations() -> list[dict]:
     return [{"station_id": r[0], "name": r[1] or r[0]} for r in rows]
 
 
+@st.cache_data(ttl=300)
+def benchmarks_available() -> bool:
+    row = _client().query("EXISTS TABLE benchmarks").first_row
+    return bool(row and row[0])
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
-def load(station_id: str) -> dict:
+def load(station_id: str) -> dict | None:
     """Latest Timestral run for a station, plus the observations around it."""
     ch = _client()
     params = {"s": station_id}
@@ -53,6 +60,8 @@ def load(station_id: str) -> dict:
         "ORDER BY created_at DESC LIMIT 1",
         parameters=params,
     ).first_row
+    if run is None:
+        return None
     run_id, issued_at, model = run
     params |= {"r": run_id, "d": issued_at}
 

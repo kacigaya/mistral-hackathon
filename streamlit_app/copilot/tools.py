@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import requests
@@ -49,7 +50,7 @@ def get_observations(station_id: str, days: int) -> dict[str, Any]:
     rows = query(
         "SELECT toString(date) AS date, round(flow_m3s, 2) AS flow_m3s, precip_mm "
         "FROM observations FINAL WHERE station_id = {station_id:String} "
-        "AND flow_m3s IS NOT NULL AND date <= "
+        "AND flow_m3s IS NOT NULL AND observations.date <= "
         "(SELECT max(issued_at) FROM forecasts WHERE station_id = {station_id:String}) "
         "ORDER BY date DESC LIMIT {days:UInt32}",
         {"station_id": station_id, "days": days},
@@ -130,24 +131,40 @@ def get_water_restrictions(station_id: str) -> dict[str, Any]:
 
 
 def get_rain_forecast(station_id: str) -> dict[str, Any]:
+    window = query(
+        "SELECT count() AS days, toString(min(target_date)) AS start, "
+        "toString(max(target_date)) AS end "
+        f"FROM forecasts WHERE {latest_run('forecasts')}",
+        {"station_id": station_id},
+    )[0]
+    if not window["days"]:
+        raise ToolError(
+            "No Timestral forecast is stored, so the rain window is unknown."
+        )
+    past = date.fromisoformat(window["end"]) < date.today()
     location = station_location(station_id)
     data = fetch_json(
-        "https://api.open-meteo.com/v1/forecast",
+        "https://archive-api.open-meteo.com/v1/archive"
+        if past
+        else "https://api.open-meteo.com/v1/forecast",
         {
             "latitude": location["lat"],
             "longitude": location["lon"],
             "daily": "precipitation_sum",
-            "forecast_days": 14,
+            "start_date": window["start"],
+            "end_date": window["end"],
             "timezone": "Europe/Paris",
         },
     )
     daily = data["daily"]
     return {
-        "source": "Open-Meteo",
+        "source": "Open-Meteo archive: observed rain, because the forecast window is past"
+        if past
+        else "Open-Meteo forecast",
         "unit": "mm",
         "days": [
-            {"date": date, "precipitation": rain}
-            for date, rain in zip(daily["time"], daily["precipitation_sum"])
+            {"date": day, "precipitation": rain}
+            for day, rain in zip(daily["time"], daily["precipitation_sum"])
         ],
     }
 
@@ -180,7 +197,7 @@ TOOLS: dict[str, tuple[Callable[..., dict[str, Any]], str, dict[str, Any]]] = {
     ),
     "get_rain_forecast": (
         get_rain_forecast,
-        "Open-Meteo 14-day daily rain forecast at the station, starting today.",
+        "Open-Meteo daily rain at the station for the Timestral forecast window.",
         NO_ARGUMENTS,
     ),
 }

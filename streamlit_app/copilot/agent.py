@@ -3,7 +3,6 @@ import json
 import os
 import threading
 import uuid
-from datetime import date
 from typing import Any
 
 import httpx2
@@ -74,7 +73,7 @@ Write a plain-language irrigation plan for the next 14 days that needs no extra 
 Rules:
 1. Call get_forecast and get_water_restrictions first. Use the other tools when they help.
 2. Base each step on tool results. Never invent numbers.
-3. Keep the forecast uncertainty. Quote the p10 and p90 river flow for the days that matter, with dates as YYYY-MM-DD.
+3. Plan for the dates of the Timestral forecast window. Never move them to another date. Quote the p10 and p90 river flow for the days that matter, with dates as YYYY-MM-DD.
 4. Follow the VigiEau restrictions. Never advise more water than the farmer withdraws today.
 5. If a tool fails or data is missing, name the gap in data_gaps.
 6. Write at most 6 short steps. Use short sentences and simple words.
@@ -185,8 +184,7 @@ def draft_plan(
         {"role": "system", "content": SYSTEM_PROMPT},
         {
             "role": "user",
-            "content": f"Today is {date.today().isoformat()}. Farmer profile: "
-            f"{json.dumps(farmer)}",
+            "content": f"Farmer profile: {json.dumps(farmer)}",
         },
     ]
     results: dict[str, dict[str, Any]] = {}

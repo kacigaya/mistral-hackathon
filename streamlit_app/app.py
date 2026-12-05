@@ -85,8 +85,8 @@ def _render_brand_header() -> None:
         "<div style='display:flex;align-items:center;gap:16px;margin:0 0 12px 0;'>"
         f"{img_html}"
         "<div style='display:flex;flex-direction:column;line-height:1.15;'>"
-        "<span style='font-size:2.05rem;font-weight:750;letter-spacing:-0.02em;color:#0f172a;'>Chat&#39;eau</span>"
-        "<span style='font-size:0.9rem;color:#475569;'>France river forecasting &amp; drought bulletin</span>"
+        "<span style='font-size:2.05rem;font-weight:750;letter-spacing:-0.02em;'>Chat&#39;eau</span>"
+        "<span style='font-size:0.9rem;'>France river forecasting &amp; drought bulletin</span>"
         "</div></div>",
         unsafe_allow_html=True,
     )
@@ -165,17 +165,11 @@ else:
             or "Irrigation (Farm)"
         )
         if sector == "Fluvial Transport (Barges)":
-            live_draft = st.session_state.get("copilot_draft") or {}
-            live_fc = (
-                live_draft.get("forecast")
-                if live_draft.get("station_id") == station_id and live_draft.get("forecast")
-                else sample["forecast"]
-            )
             q20_val = float(meta["q20_m3_s"]) if meta else float(sample["threshold"])
             RenderFluvialCopilot(
                 station_id,
                 meta["name"] if meta else "Selected river",
-                live_fc,
+                sample["forecast"],
                 q20_val,
             )
         else:

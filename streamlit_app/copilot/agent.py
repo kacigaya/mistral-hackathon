@@ -9,6 +9,8 @@ import httpx2
 from jsonschema import ValidationError, validate
 from mistralai.client.errors import NoResponseError
 from mistralai.client.errors.mistralerror import MistralError
+from mistralai.client.models.reasoningeffort import ReasoningEffort
+from mistralai.client.types import UNSET
 
 from copilot import services
 from copilot.services import tracer
@@ -137,20 +139,30 @@ def usage(response: Any) -> dict[str, int]:
     }
 
 
-def complete(messages: list[dict[str, Any]]) -> dict[str, Any]:
+def complete(
+    messages: list[dict[str, Any]],
+    tool_specs: list[dict[str, Any]] | None = None,
+    *,
+    reasoning_effort: ReasoningEffort | None = None,
+) -> dict[str, Any]:
     with tracer.start_as_current_observation(
         name="mistral-large",
         as_type="generation",
         model=MODEL,
         input=messages,
-        model_parameters={"temperature": 0.2, "tool_choice": "any"},
+        model_parameters={
+            "temperature": 0.2,
+            "tool_choice": "any",
+            "reasoning_effort": reasoning_effort,
+        },
     ) as generation:
         response = services.mistral().chat.complete(
             model=MODEL,
             messages=messages,
-            tools=[*specs(), submit_spec()],
+            tools=tool_specs if tool_specs is not None else [*specs(), submit_spec()],
             tool_choice="any",
             temperature=0.2,
+            reasoning_effort=reasoning_effort if reasoning_effort is not None else UNSET,
             timeout_ms=TIMEOUT_MS,
         )
         message = response.choices[0].message

@@ -6,12 +6,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from httpx2 import Response
+
 os.environ.update(
     {"MISTRAL_API_KEY": "", "LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "streamlit_app"))
 
-from copilot import agent, tools
+from copilot import agent, fluvial, tools
 
 FORECAST_ROWS = [
     {
@@ -237,6 +239,67 @@ class agentTest(unittest.TestCase):
         self.assertEqual(
             agent.rule_checks(plan, results)["rule_checked_restrictions"], 0.0
         )
+
+
+class FluvialDraftTest(unittest.TestCase):
+    @patch("copilot.agent.MODEL", "mistral-large-4-0")
+    @patch("copilot.services.save_output")
+    @patch("copilot.tools.query", return_value=FORECAST_ROWS)
+    @patch("copilot.services.mistral")
+    def testDraftUsesStationForecastAndStaysPending(self, mistral, query, save_output):
+        days = [
+            {"date": row["date"], "action": "check_depth", "advice": "Check channel depth."}
+            for row in FORECAST_ROWS
+        ]
+        plan = {"summary": "Check depths before dispatch.", "days": days}
+        complete = mistral.return_value.chat.complete
+        gateway_error = agent.MistralError("Gateway error", Response(520))
+        complete.side_effect = [
+            gateway_error,
+            response(calls=[("call-1", "submit_plan", json.dumps(plan))]),
+        ]
+
+        draft = fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
+
+        self.assertEqual(query.call_args.args[1], {"station_id": "A105003001"})
+        self.assertEqual(complete.call_count, 2)
+        save_output.assert_called_once()
+        self.assertEqual(complete.call_args.kwargs["model"], agent.MODEL)
+        self.assertEqual(complete.call_args.kwargs["reasoning_effort"], "low")
+        evidence = json.loads(complete.call_args.kwargs["messages"][1]["content"])
+        self.assertEqual(evidence["vessel"], "Freycinet (300 t)")
+        self.assertEqual(draft["forecast"]["steps"][0]["p10"], 2.9)
+        self.assertEqual(draft["days"], days)
+        self.assertEqual(draft["status"], "draft")
+        _, station, kind, content, status, _ = save_output.call_args.args
+        self.assertEqual((station, kind, status), ("A105003001", "plan", "draft"))
+        self.assertEqual(json.loads(content)["days"], days)
+
+        save_output.reset_mock()
+        for error, attempts in ((gateway_error, 2), (agent.MistralError("Unauthorized", Response(401)), 1)):
+            with self.subTest(status=error.status_code):
+                complete.reset_mock()
+                complete.side_effect = error
+                with self.assertRaises(agent.MistralError):
+                    fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
+                self.assertEqual(complete.call_count, attempts)
+                save_output.assert_not_called()
+        complete.side_effect = None
+        for invalid_days in ([days[0], days[0]], [{**days[0], "action": "sail"}, days[1]]):
+            with self.subTest(days=invalid_days):
+                complete.return_value = response(calls=[
+                    ("call-2", "submit_plan", json.dumps({**plan, "days": invalid_days}))
+                ])
+                with self.assertRaises(tools.ToolError):
+                    fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
+        save_output.assert_not_called()
+
+        query.return_value = []
+        complete.reset_mock()
+        with self.assertRaisesRegex(tools.ToolError, "No Timestral forecast"):
+            fluvial.run("A105003001", "freycinet", "Freycinet (300 t)", 1.0)
+        complete.assert_not_called()
+        save_output.assert_not_called()
 
 
 @patch.dict(

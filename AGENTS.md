@@ -74,3 +74,9 @@ The copilot runs live when `.env` sets `MISTRAL_API_KEY`, `CLICKHOUSE_HOST`, and
 6. The app shows each draft as a day-by-day table with the day name, the action, a plain-language reason, rain, and the likely river flow range. It also shows a river flow chart and a rain chart. The numbers come from the tools, not from the model's text.
 
 Limits: the reviewer check is a shared passcode, not per-user authentication. Use Streamlit OIDC login if the app becomes public. A lock stops duplicate decisions inside one app process only. With several app processes, two decisions can still race; the app then shows the earliest row. The rain tool covers the Timestral forecast window. For a past window it returns observed rain from the Open-Meteo archive, not the forecast that was available then. VigiEau returns only today's restrictions, even for a past window.
+
+### Fluvial transport
+
+Open a station on the France map. Select **Fluvial Transport (Barges)** and a vessel class. With the same live settings as the water-saving copilot, **Draft a transport plan** reads up to 14 days of the station's latest stored Timestral forecast from ClickHouse. Mistral Large 4 submits the summary, daily checks, and reasons. The app validates the dates, saves the plan as a draft in `agent_outputs`, and traces the run in Langfuse when configured. Without live settings, the app shows the fictional sample. If a live station has no stored forecast, the draft fails with a message.
+
+Transport drafts use low reasoning effort with Mistral Large 4. The app retries a Mistral HTTP 520 response once before saving a draft. Vessel draft and load values are flow-based estimates. Route checks require measured channel depth, bridge headroom, and current navigation notices.

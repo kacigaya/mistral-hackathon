@@ -79,7 +79,7 @@ def build_france_map_deck(stations_df: pd.DataFrame, is_satellite: bool = False)
     outline_geo, basins_geo, rivers_geo = load_france_geo_layers()
 
     df_map = stations_df.copy()
-    df_map["dot_color"] = [[45, 212, 191, 235] if is_satellite else [8, 121, 127, 185]] * len(df_map)
+    df_map["dot_color"] = [[96, 165, 250, 235] if is_satellite else [29, 78, 216, 235]] * len(df_map)
     df_map["tooltip_title"] = df_map["name"]
     df_map["tooltip_body"] = [
         f"{r.basin} · {r.station_id}<br/>Catchment: {r.area_km2:.1f} km² · Q20: {r.q20_m3_s:.2f} m³/s"
@@ -208,7 +208,8 @@ def render_france_map(
         )
         or "Editorial Light"
     )
-    deck = build_france_map_deck(stations_df, is_satellite=(map_mode == "Satellite"))
+    is_satellite = map_mode == "Satellite"
+    deck = build_france_map_deck(stations_df, is_satellite=is_satellite)
 
     map_event = st.pydeck_chart(
         deck,
@@ -223,13 +224,14 @@ def render_france_map(
         if picked and "station_id" in picked[0]:
             st.session_state["map_river_search"] = picked[0]["station_id"]
 
+    gauge_color = "#60A5FA" if is_satellite else "#1D4ED8"
     legend_html = (
-        "<div style='font-size:12px;color:#334155;margin:-4px 0 10px 0;display:flex;flex-wrap:wrap;row-gap:4px;'>"
+        "<div style='font-size:12px;margin:-4px 0 10px 0;display:flex;flex-wrap:wrap;row-gap:4px;'>"
         "<span style='display:inline-flex;align-items:center;gap:6px;margin-right:18px;'>"
         "<span style='width:18px;height:3px;background:#0e74ae;box-shadow:0 0 4px #38bdf8;display:inline-block;border-radius:2px;'></span>"
         "Major fleuves &amp; rivers</span>"
         f"<span style='display:inline-flex;align-items:center;gap:6px;'>"
-        f"<span style='width:8px;height:8px;border-radius:50%;background:#08797f;border:1px solid #fff;display:inline-block;'></span>"
+        f"<span style='width:8px;height:8px;border-radius:50%;background:{gauge_color};border:1px solid #fff;display:inline-block;'></span>"
         f"French river gauges ({len(stations_df)}) · click any dot to select</span>"
         "</div>"
     )

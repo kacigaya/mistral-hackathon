@@ -39,3 +39,17 @@ Read the skill for the tool you are changing.
 - [ClickHouse](.agents/skills/clickhouse-best-practices/SKILL.md) for schema design, queries, and ingestion. Use the [UDF docs](https://clickhouse.com/docs/reference/functions/regular-functions/udf) for the Timestral SQL integration.
 - [Mistral API](.agents/skills/mistral-api/SKILL.md) for Large 4 orchestration, tool calls, and Rule 5.
 - [Langfuse](.agents/skills/langfuse/SKILL.md) for tracing and evaluation.
+
+## Streamlit demo
+
+Run these commands from the repository root. Verified with Python 3.12.3, uv, and Streamlit 1.68.0.
+
+```sh
+uv venv --python 3.12
+uv pip install --python .venv/bin/python -r streamlit_app/requirements.txt
+.venv/bin/python -m streamlit run streamlit_app/app.py
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+The app listens on `127.0.0.1:8501` by default. Stop the app before using the same terminal for tests, or use a second terminal.
+The sample in `streamlit_app/data/samples/river.json` contains fictional flow observations, forecasts, and a prepared draft. It runs offline. The draft stays pending for the session. Connect the shared ClickHouse results and the teammate's review decision when they are available.

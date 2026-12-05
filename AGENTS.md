@@ -23,6 +23,8 @@ For breaking changes, add `!` before the colon or add a `BREAKING CHANGE:` foote
 
 ## Project requirements
 
+See [PLAN.md](PLAN.md) for the demo scope, team roles, and data sources.
+
 - Use Timestral for every forecast and anomaly score. Invoke the model from ClickHouse SQL and run inference zero-shot. Include lower and upper prediction bounds for each forecast step. Support CPU-only inference and download the 837 MB Timestral-209M weights early in setup. [Timestral](https://github.com/mistralai/timestral)
 - Use Mistral Large 4 as the orchestrating agent. It plans, delegates, and makes decisions with a 1M-token context window. Sub-agents can use smaller Mistral models. [Mistral Large 4](https://docs.mistral.ai/models/mistral-large-4-0.md)
 - Store source data, forecasts, and agent outputs in ClickHouse. Run forecasting from ClickHouse SQL. [ClickHouse](https://clickhouse.com/docs)

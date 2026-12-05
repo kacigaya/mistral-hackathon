@@ -33,7 +33,7 @@ def _client():
     )
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=3600, show_spinner=False)
 def forecast_stations() -> list[dict]:
     """Stations with at least one forecast, newest run first."""
     rows = _client().query(
@@ -50,7 +50,7 @@ def benchmarks_available() -> bool:
     return bool(row and row[0])
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=3600, show_spinner=False)
 def load(station_id: str) -> dict | None:
     """Latest Timestral run for a station, plus the observations around it."""
     ch = _client()
@@ -114,7 +114,7 @@ REPO = Path(__file__).resolve().parents[1]
 GR6J_SECONDS = 90
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=3600, show_spinner=False)
 def last_observed(station_id: str):
     return _client().query(
         "SELECT max(date) FROM observations FINAL WHERE station_id = {s:String} "
@@ -123,7 +123,7 @@ def last_observed(station_id: str):
     ).first_row[0]
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=3600, show_spinner=False)
 def latest_past_run(station_id: str) -> tuple | None:
     """(issued_at, horizon) of the newest Timestral or GR6J run that already has observed days."""
     row = _client().query(
@@ -139,7 +139,7 @@ def latest_past_run(station_id: str) -> tuple | None:
     return (row[0][0], int(row[0][1])) if row else None
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=3600, show_spinner=False)
 def window_runs(station_id: str, start, end) -> dict:
     """Observed flow plus, for each Timestral model and for GR6J, the run issued the day before start.
 

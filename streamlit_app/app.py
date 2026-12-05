@@ -10,6 +10,7 @@ from views.backtest import RenderBacktestComparison
 from views.copilot import RenderCopilot
 from views.fluvial import RenderFluvialCopilot
 from views.forecast import RenderBacktest, RenderForecast
+from views.outlook import RenderCustomForecast
 from views.map import get_station_meta, load_france_stations, render_france_map
 
 APP_DIR = Path(__file__).parent
@@ -145,7 +146,15 @@ else:
         st.title("Drought bulletin", anchor=False)
         st.caption("Sample data · Unknown monitoring station")
 
-    bulletin, backtest = st.tabs(["Bulletin", "Backtest"])
+    show_outlook = live_source and bool(station_id)
+    tabs = st.tabs(["Bulletin", "Backtest", "Forecast"] if show_outlook else ["Bulletin", "Backtest"])
+    bulletin, backtest = tabs[0], tabs[1]
+    if show_outlook:
+        with tabs[2]:
+            try:
+                RenderCustomForecast(station_id)
+            except (ClickHouseError, OSError):
+                st.error("Could not load the forecast from ClickHouse. Try again.")
     with bulletin:
         RenderForecast(
             data["observed"],

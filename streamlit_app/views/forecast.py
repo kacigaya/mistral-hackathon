@@ -5,6 +5,10 @@ import altair as alt
 import streamlit as st
 
 
+OBSERVED, FORECAST = "Observed", "Forecast (p50)"
+BAND, THRESHOLD = "p10–p90 range", "Alert threshold"
+
+
 class flowRow(TypedDict, total=False):
     date: Required[str]
     observed: float
@@ -26,17 +30,26 @@ def RenderFlowChart(
         axis=alt.Axis(format="%b %d", tickCount=5),
     )
     flow = "River flow (m³/s)"
-    range_data = alt.Chart(alt.Data(values=forecast))
-    band = range_data.mark_area(color="#1478F0", opacity=0.22).encode(
-        x=date,
-        y=alt.Y("p10:Q", title=flow, scale=alt.Scale(zero=False)),
-        y2="p90:Q",
+    # One shared legend: both lines, the p10-p90 band and (sample only) the alert threshold.
+    domain = [OBSERVED, FORECAST, BAND] + ([THRESHOLD] if threshold is not None else [])
+    colors = ["#0E7490", "#1478F0", "#8DBEF8"] + (["#A66520"] if threshold is not None else [])
+    color = alt.Color(
+        "series:N",
+        scale=alt.Scale(domain=domain, range=colors),
+        legend=alt.Legend(title=None, orient="top", symbolOpacity=1),
+    )
+    band = (
+        alt.Chart(alt.Data(values=forecast))
+        .transform_calculate(series=f"'{BAND}'")
+        .mark_area(opacity=0.35)
+        .encode(x=date, y=alt.Y("p10:Q", title=flow, scale=alt.Scale(zero=False)), y2="p90:Q",
+                color=color)
     )
     readings = [
-        {"date": row["date"], "flow": row["observed"], "series": "Observed"}
+        {"date": row["date"], "flow": row["observed"], "series": OBSERVED}
         for row in observed
     ] + [
-        {"date": row["date"], "flow": row["estimate"], "series": "Forecast"}
+        {"date": row["date"], "flow": row["estimate"], "series": FORECAST}
         for row in forecast
     ]
     lines = (
@@ -45,16 +58,10 @@ def RenderFlowChart(
         .encode(
             x=date,
             y=alt.Y("flow:Q", title=flow, scale=alt.Scale(zero=False)),
-            color=alt.Color(
-                "series:N",
-                sort=["Observed", "Forecast"],
-                legend=alt.Legend(title=None, orient="top"),
-            ),
+            color=color,
             strokeDash=alt.StrokeDash(
                 "series:N",
-                scale=alt.Scale(
-                    domain=["Observed", "Forecast"], range=[[1, 0], [6, 3]]
-                ),
+                scale=alt.Scale(domain=[OBSERVED, FORECAST], range=[[1, 0], [6, 3]]),
                 legend=None,
             ),
         )
@@ -62,9 +69,9 @@ def RenderFlowChart(
     chart = band + lines
     if threshold is not None:
         rule = (
-            alt.Chart(alt.Data(values=[{"threshold": threshold}]))
-            .mark_rule(color="#A66520", strokeWidth=2, strokeDash=[2, 3])
-            .encode(y=alt.Y("threshold:Q", title=flow, scale=alt.Scale(zero=False)))
+            alt.Chart(alt.Data(values=[{"threshold": threshold, "series": THRESHOLD}]))
+            .mark_rule(strokeWidth=2, strokeDash=[2, 3])
+            .encode(y=alt.Y("threshold:Q", title=flow, scale=alt.Scale(zero=False)), color=color)
         )
         chart += rule
 

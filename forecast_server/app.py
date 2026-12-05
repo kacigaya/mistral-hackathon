@@ -22,6 +22,9 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from timestral import TimestralForecaster
 
+from model.features import hydro_day
+from model.layer_d import load_layer_d
+
 MODEL_ID = os.environ.get("TIMESTRAL_MODEL", "mistralai/Timestral-209M")
 TOKEN = os.environ.get("FORECAST_TOKEN", "")
 MAX_CONTEXT_DAYS = int(os.environ.get("MAX_CONTEXT_DAYS", "3650"))
@@ -96,9 +99,11 @@ def covariates(station_id: str, context: pd.Series, horizon: int, future_kind: s
     future = df[(df["date"] > pd.Timestamp(issued)) & df["rank"].isin(future_ranks)]
     if future["date"].nunique() < horizon:
         return None
-    wx = (pd.concat([past, future]).sort_values("rank").groupby("date")[["precip_mm", "temp_c"]]
+    wx = (pd.concat([past, future]).sort_values("rank").groupby("date")[["precip_mm", "temp_c", "rank"]]
           .last().reindex(pd.date_range(start, end, freq="D")))
-    wx = wx.interpolate(limit_direction="both").fillna(0.0)
+    # Open-Meteo (rank 1, 2) onto the SAFRAN 06:00-06:00 UTC hydro-day, like CAMELS-FR (rank 0).
+    wx["precip_mm"] = hydro_day(wx["precip_mm"], wx["rank"] >= 1)
+    wx = wx[["precip_mm", "temp_c"]].interpolate(limit_direction="both").fillna(0.0)
     return wx.to_numpy(dtype=np.float64, copy=True).T[None]
 
 
@@ -113,33 +118,80 @@ def run_timestral(series: pd.Series, horizon: int, known=None) -> dict[str, np.n
     }
 
 
-def add_storm_head(station_id: str, issued_at: date, horizon: int, q: dict, suffix: str,
-                   q0: float) -> dict:
-    """Combine Timestral quantiles with the Layer D storm increment (same weather source)."""
-    from benchmark.gr6j_cemaneige import pe_oudin
-    from model.features import load_frame
-    from model.layer_d import load_layer_d, storm_increment
+def timestral_from_frame(frame: pd.DataFrame, issues, horizon: int, batch: int = 32) -> dict:
+    """Server Timestral (flow context + precip/temp covariates, observed weather) for many
+    issue dates at once, built from a model.features frame. Used to calibrate the final band
+    (model.layer_d.calibrate_band) on exactly the forecasts /forecast serves in backtests."""
+    out = {k: [] for k in ("p10", "p50", "p90")}
+    issues = pd.DatetimeIndex(issues)
+    for i in range(0, len(issues), batch):
+        ctx, cov = [], []
+        for t0 in issues[i:i + batch]:
+            idx = pd.date_range(t0 - pd.Timedelta(days=MAX_CONTEXT_DAYS - 1), t0)
+            ext = idx.append(pd.date_range(t0 + pd.Timedelta(days=1), periods=horizon))
+            ctx.append(frame["flow_m3s"].reindex(idx).to_numpy(dtype=np.float64))
+            wx = frame[["precip_mm", "temp_c"]].reindex(ext).interpolate(limit_direction="both")
+            cov.append(wx.fillna(0.0).to_numpy(dtype=np.float64).T)
+        fc = forecaster().forecast(np.stack(ctx)[:, None].copy(), prediction_length=horizon,
+                                   known_covariates=np.stack(cov).copy())
+        for k, q in (("p10", 0.1), ("p50", 0.5), ("p90", 0.9)):
+            out[k].append(np.clip(np.asarray(fc.quantile(q)).reshape(-1, horizon), 0, None))
+    return {k: np.concatenate(v) for k, v in out.items()}
 
-    ld = load_layer_d(station_id)
-    if ld is None:
-        raise HTTPException(status_code=409, detail=f"Layer D is not fitted for {station_id}")
+
+def future_weather(station_id: str, issued_at: date, lat: float) -> pd.DataFrame:
+    """Open-Meteo forecast after issued_at (precip on the SAFRAN hydro-day, Oudin PET)."""
+    from benchmark.gr6j_cemaneige import pe_oudin
+
+    wx = clickhouse().query_df(
+        "SELECT date, precip_mm, temp_c FROM weather FINAL WHERE station_id = {s:String} "
+        "AND kind = 'forecast' AND date > {d:Date} ORDER BY date",
+        parameters={"s": station_id, "d": issued_at})
+    future = wx.set_index(pd.to_datetime(wx["date"]))[["precip_mm", "temp_c"]].astype(float)
+    future["precip_mm"] = hydro_day(future["precip_mm"])
+    future["pet_mm"] = pe_oudin(future.index, future["temp_c"].to_numpy(), lat)
+    return future
+
+
+def station_frame(station_id: str, issued_at: date, horizon: int, suffix: str) -> pd.DataFrame:
+    from model.features import load_frame
+
     frame = load_frame(station_id)
     needed = pd.Timestamp(issued_at + timedelta(days=horizon if suffix == "+meteo-obs" else 0))
     if frame.index.max() < needed:
         frame = load_frame(station_id, refresh=True)
-    future = None  # observed weather from the frame (backtest)
-    if suffix == "+meteo":
-        wx = clickhouse().query_df(
-            "SELECT date, precip_mm, temp_c FROM weather FINAL WHERE station_id = {s:String} "
-            "AND kind = 'forecast' AND date > {d:Date} ORDER BY date",
-            parameters={"s": station_id, "d": issued_at})
-        future = wx.set_index(pd.to_datetime(wx["date"]))[["precip_mm", "temp_c"]].astype(float)
-        future["pet_mm"] = pe_oudin(future.index, future["temp_c"].to_numpy(), frame.attrs["lat"])
-    elif suffix == "":
+    return frame
+
+
+def chateau_ab(station_id: str, issued_at: date, horizon: int, suffix: str) -> dict | None:
+    """Zero-shot Timestral layers A + B (log-anomaly target, EMA(P-PET) covariates) for any
+    station: the chateau fallback when Layer D is not fitted. None without weather."""
+    from model.features import forecast_ab
+    from model.outlook import target_fit
+
+    if suffix == "":
+        return None
+    frame = station_frame(station_id, issued_at, horizon, suffix)
+    future = future_weather(station_id, issued_at, frame.attrs["lat"]) if suffix == "+meteo" else None
+    q = forecast_ab(frame, target_fit(frame, issued_at), pd.Timestamp(issued_at), horizon, future)
+    return {"p10": q[0.1], "p50": q[0.5], "p90": q[0.9]}
+
+
+def add_storm_head(station_id: str, issued_at: date, horizon: int, q: dict, suffix: str,
+                   q0: float) -> dict:
+    """Combine Timestral quantiles with the Layer D storm increment (same weather source),
+    then widen or narrow p10-p90 by the split-conformal band margin when it is calibrated."""
+    from model.layer_d import apply_band, combine, load_layer_d, storm_increment
+
+    ld = load_layer_d(station_id)
+    if ld is None:
+        raise HTTPException(status_code=409, detail=f"Layer D is not fitted for {station_id}")
+    if suffix == "":
         return q  # no weather at all: nothing to drive the storm head
+    frame = station_frame(station_id, issued_at, horizon, suffix)
+    future = future_weather(station_id, issued_at, frame.attrs["lat"]) if suffix == "+meteo" else None
     inc = storm_increment(ld, frame, pd.Timestamp(issued_at), horizon, future)
-    keys = {"p10": 0.1, "p50": 0.5, "p90": 0.9}
-    return {k: np.maximum(q0 + np.maximum(v - q0, inc[keys[k]]), 0.0) for k, v in q.items()}
+    return apply_band(combine(q, inc, q0), getattr(ld, "band_margin", None), ld.eps)
 
 
 def jsonl(df: pd.DataFrame) -> PlainTextResponse:
@@ -167,7 +219,9 @@ def forecast(
     otherwise the observed weather ("+meteo-obs", for backtests on past dates).
     weather=forecast / observed force one source; weather=none uses flow only.
     model=chateau adds the Layer D storm head (model/layer_d.py): each quantile becomes
-    Q0 + max(Timestral rise, storm increment), so a storm Timestral misses is not lost.
+    Q0 + max(Timestral rise, storm increment), so a storm Timestral misses is not lost, and
+    p10-p90 gets the per-lead split-conformal margin. Stations without a fitted Layer D (most
+    of the 654) fall back to zero-shot Timestral layers A + B ("-chateau-ab").
     """
     check_token(x_token)
     context = history(station_id, issued_at)
@@ -179,11 +233,16 @@ def forecast(
         # Backtest: the rain that actually fell, like a perfect weather forecast.
         known = covariates(station_id, context, horizon, "observed")
         suffix = "+meteo-obs" if known is not None else ""
-    q = run_timestral(context, horizon, known)
     name = MODEL_ID.split("/")[-1].lower()
-    if model == "chateau":
-        q = add_storm_head(station_id, issued_at, horizon, q, suffix, float(context.iloc[-1]))
-        name += "-chateau"
+    fitted = model == "chateau" and load_layer_d(station_id) is not None
+    ab = chateau_ab(station_id, issued_at, horizon, suffix) if model == "chateau" and not fitted else None
+    if ab is not None:
+        q, name = ab, name + "-chateau-ab"
+    else:  # timestral, or chateau without any weather for the A + B covariates
+        q = run_timestral(context, horizon, known)
+        if fitted:
+            q = add_storm_head(station_id, issued_at, horizon, q, suffix, float(context.iloc[-1]))
+            name += "-chateau"
     out = pd.DataFrame({
         "run_id": str(uuid.uuid4()),
         "station_id": station_id,

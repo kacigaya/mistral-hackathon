@@ -70,6 +70,16 @@ away from the median, per lead, by the smallest factor that gives 80 % coverage 
 1981-1989 storm events (eval_layer_d event definition). recalibrate_layer_d() redoes this
 step without refitting. Because the rain error grows with lead, the band does.
 This is a synthetic NWP error model, not a verified ECMWF/AROME error climatology.
+
+Final band (calibrate_band): the served chateau quantiles combine Timestral and this head
+(combine()), and that combination was under-covered (46-70 % on bad 2021-2026 backtests).
+Split-conformal quantile regression (CQR) fixes it per lead: on the validation split
+2016-2018 (after the 1990-2015 fit, out of sample), with observed weather, the score is
+    E = max(ln(p10+eps) - ln(Qo+eps), ln(Qo+eps) - ln(p90+eps))
+and the margin m_j is its ceil((n+1) * 0.80)-th smallest value at lead j. p10 and p90 move
+by -m_j / +m_j in log space (m_j < 0 narrows an over-wide band); p10 <= p50 <= p90 and
+flows >= 0 are enforced after. Live (+meteo) runs add NWP error on top of this, so their
+coverage can be lower than the observed-weather calibration.
 """
 
 from __future__ import annotations
@@ -101,6 +111,9 @@ CAL_START, CAL_END = "1981-01-01", "1989-12-31"
 NWP_S0, NWP_S1, NWP_DRAWS = 0.30, 0.07, 3
 STORM_W = 4.0         # loss weight on storm days (obs > Q70 or rising > 10 % day on day)
 COVER_TARGET = 0.80   # 10-90 % coverage target on calibration storm events
+BAND_START, BAND_END = "2016-01-01", "2018-12-31"  # validation split for the final band
+BAND_STRIDE = 3       # every 3rd issue date in the validation split
+BAND_TARGET = 0.80    # p10-p90 nominal coverage
 
 
 @dataclass
@@ -116,6 +129,8 @@ class LayerD:
     resid_q: dict = field(default_factory=dict)   # {quantile: array(2, MAX_LEAD)} log resid.
     fit_seconds: float = 0.0
     fit_loss: float = float("nan")
+    band_margin: np.ndarray | None = None  # (MAX_LEAD,) CQR margin, log space; see calibrate_band
+    band_coverage: dict = field(default_factory=dict)  # validation p10-p90 coverage before/after
 
     def named(self) -> dict[str, float]:
         return dict(zip(PARAM_NAMES, map(float, self.params)))
@@ -490,6 +505,76 @@ def storm_increment(ld: LayerD, frame: pd.DataFrame, issued_at, horizon: int,
         raise ValueError("observed weather does not cover the horizon; pass future_weather")
     inc, q0 = point_increment(ld, frame, [issued_at], horizon, series=s, **kw)
     return {q: v[0] for q, v in apply_spread(ld, inc, q0).items()}
+
+
+# --- final band: Timestral + head, split-conformal per lead -------------------------------
+
+KEYS = {"p10": 0.1, "p50": 0.5, "p90": 0.9}
+
+
+def combine(q: dict, inc: dict, q0) -> dict:
+    """Chateau quantiles: Q0 + max(Timestral rise, storm increment), per quantile, >= 0.
+
+    q: {"p10"|"p50"|"p90": array(..., h)} Timestral in m3/s; inc: {0.1|0.5|0.9: array} from
+    apply_spread / storm_increment; q0: issue-day flow (scalar or (N,)).
+    """
+    q0 = np.asarray(q0, float)[..., None] if np.ndim(q0) else float(q0)
+    return {k: np.maximum(q0 + np.maximum(v - q0, inc[KEYS[k]]), 0.0) for k, v in q.items()}
+
+
+def band_margin(q: dict, obs: np.ndarray, eps: float, target: float = BAND_TARGET) -> np.ndarray:
+    """Per-lead split-conformal (CQR) margin in log(Q + eps) from (N, h) quantiles and obs."""
+    lo, hi = np.log(q["p10"] + eps), np.log(q["p90"] + eps)
+    with np.errstate(invalid="ignore"):
+        y = np.log(obs + eps)
+        e = np.maximum(lo - y, y - hi)
+    out = np.empty(e.shape[1])
+    for j in range(e.shape[1]):
+        r = np.sort(e[np.isfinite(e[:, j]), j])
+        n = len(r)
+        out[j] = r[int(np.clip(np.ceil((n + 1) * target) - 1, 0, n - 1))]
+    return out
+
+
+def apply_band(q: dict, margin: np.ndarray | None, eps: float) -> dict:
+    """Move p10/p90 by the per-lead margin in log space; keeps p10 <= p50 <= p90, all >= 0."""
+    if margin is None:
+        return q
+    h = np.shape(q["p50"])[-1]
+    m = np.asarray(margin)[np.minimum(np.arange(h), len(margin) - 1)]
+    p50 = np.maximum(q["p50"], 0.0)
+    lo = np.exp(np.log(np.maximum(q["p10"], 0.0) + eps) - m) - eps
+    hi = np.exp(np.log(np.maximum(q["p90"], 0.0) + eps) + m) - eps
+    return {"p10": np.clip(np.minimum(lo, p50), 0.0, None), "p50": p50,
+            "p90": np.maximum(hi, p50)}
+
+
+def coverage(q: dict, obs: np.ndarray) -> float:
+    m = np.isfinite(obs)
+    return float(np.mean((obs[m] >= q["p10"][m]) & (obs[m] <= q["p90"][m])))
+
+
+def calibrate_band(ld: LayerD, frame: pd.DataFrame, timestral_q, horizon: int = MAX_LEAD,
+                   save: bool = True) -> LayerD:
+    """Fit ld.band_margin on the validation split (observed weather, every BAND_STRIDE days).
+
+    timestral_q(issues, horizon) -> {"p10"|"p50"|"p90": (N, horizon)} must be the Timestral
+    run the server uses (forecast_server.app.timestral_from_frame), so the band is calibrated
+    on the forecasts it will widen.
+    """
+    s = _series(frame)
+    issues = s.loc[BAND_START:BAND_END].index
+    issues = issues[(issues <= pd.Timestamp(BAND_END) - pd.Timedelta(days=horizon))
+                    & s["flow_m3s"].reindex(issues).notna().to_numpy()][::BAND_STRIDE]
+    inc, q0 = point_increment(ld, frame, issues, horizon, series=s)
+    q = combine(timestral_q(issues, horizon), apply_spread(ld, inc, q0), q0)
+    obs = _obs_matrix(s, issues, horizon)
+    ld.band_margin = band_margin(q, obs, ld.eps)
+    ld.band_coverage = {"issues": int(len(issues)), "before": coverage(q, obs),
+                        "after": coverage(apply_band(q, ld.band_margin, ld.eps), obs)}
+    if save:
+        save_layer_d(ld)
+    return ld
 
 
 if __name__ == "__main__":

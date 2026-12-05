@@ -90,7 +90,7 @@ def test_live_fluvial_draft_follows_station_and_vessel(monkeypatch):
         "forecast": sample["forecast"],
         "backtest": sample["backtest"],
         "anomaly_score": None,
-        "model": "timestral-209m",
+        "model": "timestral-28m",
         "issued_at": "2025-08-07",
     })
     monkeypatch.setattr("live.benchmarks_available", lambda: False)
@@ -128,6 +128,7 @@ def test_live_fluvial_draft_follows_station_and_vessel(monkeypatch):
     assert list(plan["What to do"]) == ["Verify channel depth and load"]
     assert list(plan["Why"]) == ["Confirm the channel depth."]
     assert list(plan["River flow (m³/s)"]) == ["2.00 to 4.00"]
+    assert list(plan["Likely flow (m³/s)"]) == ["3.00"]
 
     other_vessel = next(key for key in VESSEL_CLASSES if key != vessel_key)
     app.selectbox(key=f"fluvial_vessel_{station_id}").set_value(other_vessel).run()

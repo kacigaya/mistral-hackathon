@@ -48,7 +48,7 @@ import pandas as pd
 from benchmark.gr6j_cemaneige import pe_oudin
 from model.features import fit_target, forecast_ab, hydro_day, load_frame, model_name
 
-MODEL = f"{model_name()}-chateau-ab"  # e.g. timestral-28m-chateau-ab
+MODEL_WEATHER = {"14d": "nwp", "90d": "esp"}
 TRAIN_END, TRAIN_START = "2015-12-31", "1990-01-01"
 ESP_FIRST, ESP_LAST = 1982, 2014
 QS = (0.1, 0.5, 0.9)
@@ -175,8 +175,13 @@ def mixture_quantiles(member_q: list[dict], eps: float, qs=QS, grid: int = 4000)
     return {q: np.maximum(v, 0.0) for q, v in out.items()}
 
 
+def model_label(kind: str) -> str:
+    """Provenance label of a run: checkpoint, project layers and weather driver."""
+    return f"{model_name()}-chateau-ab-{MODEL_WEATHER[kind]}"
+
+
 def _apply_layers(station_id, kind, issued_at, dates, q) -> tuple[dict, str]:
-    model = MODEL
+    model = model_label(kind)
     for hook in LAYER_HOOKS:
         q, suffix = hook(station_id, kind, issued_at, dates, q)
         model += suffix
@@ -203,16 +208,17 @@ def _origin(frame: pd.DataFrame) -> pd.Timestamp:
 # --- outlooks ---------------------------------------------------------------------------
 
 def outlook_14d(station_id: str, refresh: bool = False, store: bool = True) -> pd.DataFrame:
-    """14-day outlook from the blended NWP. Days between the flow origin and the NWP issue
-    (when flow lags) take the observed weather in the frame."""
+    """14-day outlook using NWP issued by the last observed flow day.
+
+    Fill missing leads with the nearest available values from that weather run.
+    """
     ch = _ch()
     frame = load_frame(station_id, refresh=refresh)
     issued_at = _origin(frame)
     fit = target_fit(frame, issued_at)
     hor_idx = pd.date_range(issued_at + pd.Timedelta(days=1), periods=14)
-    nwp = blended_nwp(station_id, date.today(), ch=ch)
-    fut = nwp[["precip_mm", "pet_mm"]].reindex(hor_idx)
-    fut = fut.fillna(frame[["precip_mm", "pet_mm"]].reindex(hor_idx))
+    nwp = blended_nwp(station_id, issued_at, ch=ch)
+    fut = nwp[["precip_mm", "pet_mm"]].reindex(hor_idx).ffill().bfill()
     if fut.isna().any().any():
         raise ValueError(f"weather missing for {fut.index[fut.isna().any(axis=1)].date.tolist()}")
     q = forecast_ab(frame, fit, issued_at, 14, future_weather=fut)

@@ -6,10 +6,11 @@ ClickHouse cannot run Timestral itself in Cloud, so SQL calls this server over H
     SELECT * FROM url('https://<tunnel>/forecast?station_id=X&issued_at=2025-06-01&horizon=14',
                       JSONEachRow, headers('X-Token' = '<FORECAST_TOKEN>'))
 
-The server reads the history (only dates <= issued_at, so backtests have no leakage)
-from ClickHouse, runs Timestral zero-shot on CPU, and returns one row per horizon step.
+The server reads flow through the issue date and uses only weather forecasts
+available at that date by default. It runs Timestral zero-shot on CPU.
 """
 
+import hmac
 import os
 import uuid
 from datetime import date, timedelta
@@ -22,10 +23,10 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from timestral import TimestralForecaster
 
-from model.features import hydro_day
-from model.layer_d import load_layer_d
+from model.features import checkpoint, hydro_day, model_name
 
-MODEL_ID = os.environ.get("TIMESTRAL_MODEL", "mistralai/Timestral-209M")
+CHECKPOINT = checkpoint()
+NAME = model_name()
 TOKEN = os.environ.get("FORECAST_TOKEN", "")
 MAX_CONTEXT_DAYS = int(os.environ.get("MAX_CONTEXT_DAYS", "3650"))
 
@@ -34,7 +35,7 @@ app = FastAPI(title="Timestral forecast server")
 
 @lru_cache(maxsize=1)
 def forecaster() -> TimestralForecaster:
-    return TimestralForecaster.from_pretrained(MODEL_ID)  # CPU by default
+    return TimestralForecaster.from_pretrained(CHECKPOINT)  # CPU by default
 
 
 @lru_cache(maxsize=1)
@@ -51,7 +52,7 @@ def clickhouse():
 
 
 def check_token(token: str | None) -> None:
-    if TOKEN and token != TOKEN:
+    if not TOKEN or not hmac.compare_digest(TOKEN.encode(), (token or "").encode()):
         raise HTTPException(status_code=401, detail="bad token")
 
 
@@ -70,17 +71,21 @@ def history(station_id: str, until: date) -> pd.Series:
     return series.reindex(full)
 
 
-def weather(station_id: str, start: date, end: date) -> pd.DataFrame | None:
+def weather(station_id: str, start: date, end: date, as_of: date) -> pd.DataFrame | None:
     """Daily precipitation and temperature from `start` to `end` as known covariates.
 
     rank 0 = CAMELS-FR, 1 = Open-Meteo observed, 2 = Open-Meteo forecast.
+    Forecast rows are read as of `as_of`: a forecast fetched after the issue date cannot
+    inform it.
     """
     df = clickhouse().query_df(
         "SELECT date, precip_mm, temp_c, 0 AS rank FROM observations FINAL "
         "WHERE station_id = {s:String} AND date BETWEEN {a:Date} AND {b:Date} AND precip_mm IS NOT NULL "
-        "UNION ALL SELECT date, precip_mm, temp_c, if(kind = 'observed', 1, 2) AS rank FROM weather FINAL "
-        "WHERE station_id = {s:String} AND date BETWEEN {a:Date} AND {b:Date}",
-        parameters={"s": station_id, "a": start, "b": end},
+        "UNION ALL SELECT date, argMax(precip_mm, issued_at) AS precip_mm, "
+        "argMax(temp_c, issued_at) AS temp_c, if(kind = 'observed', 1, 2) AS rank FROM weather FINAL "
+        "WHERE station_id = {s:String} AND date BETWEEN {a:Date} AND {b:Date} "
+        "AND (kind = 'observed' OR issued_at <= {d:Date}) GROUP BY date, rank",
+        parameters={"s": station_id, "a": start, "b": end, "d": as_of},
     )
     return None if df.empty else df.assign(date=pd.to_datetime(df["date"]))
 
@@ -90,7 +95,7 @@ def covariates(station_id: str, context: pd.Series, horizon: int, future_kind: s
     start = context.index[0].date()
     issued = context.index[-1].date()
     end = issued + timedelta(days=horizon)
-    df = weather(station_id, start, end)
+    df = weather(station_id, start, end, issued)
     if df is None:
         return None
     past = df[(df["date"] <= pd.Timestamp(issued)) & (df["rank"] < 2)]
@@ -144,8 +149,9 @@ def future_weather(station_id: str, issued_at: date, lat: float) -> pd.DataFrame
     from benchmark.gr6j_cemaneige import pe_oudin
 
     wx = clickhouse().query_df(
-        "SELECT date, precip_mm, temp_c FROM weather FINAL WHERE station_id = {s:String} "
-        "AND kind = 'forecast' AND date > {d:Date} ORDER BY date",
+        "SELECT date, argMax(precip_mm, issued_at) AS precip_mm, "
+        "argMax(temp_c, issued_at) AS temp_c FROM weather FINAL WHERE station_id = {s:String} "
+        "AND kind = 'forecast' AND date > {d:Date} AND issued_at <= {d:Date} GROUP BY date ORDER BY date",
         parameters={"s": station_id, "d": issued_at})
     future = wx.set_index(pd.to_datetime(wx["date"]))[["precip_mm", "temp_c"]].astype(float)
     future["precip_mm"] = hydro_day(future["precip_mm"])
@@ -201,7 +207,7 @@ def jsonl(df: pd.DataFrame) -> PlainTextResponse:
 
 @app.get("/health")
 def health() -> dict:
-    return {"model": MODEL_ID, "loaded": forecaster.cache_info().currsize == 1}
+    return {"model": NAME, "loaded": forecaster.cache_info().currsize == 1}
 
 
 @app.get("/forecast")
@@ -215,9 +221,8 @@ def forecast(
 ):
     """Forecast `horizon` days after `issued_at` using only data up to `issued_at`.
 
-    weather=auto (default): the Open-Meteo forecast when it covers the horizon ("+meteo"),
-    otherwise the observed weather ("+meteo-obs", for backtests on past dates).
-    weather=forecast / observed force one source; weather=none uses flow only.
+    weather=auto or forecast uses weather issued by the cutoff when available.
+    weather=none uses flow only. weather=observed is a perfect-weather diagnostic.
     model=chateau adds the Layer D storm head (model/layer_d.py): each quantile becomes
     Q0 + max(Timestral rise, storm increment), so a storm Timestral misses is not lost, and
     p10-p90 gets the per-lead split-conformal margin. Stations without a fitted Layer D (most
@@ -229,16 +234,20 @@ def forecast(
     if weather in ("auto", "forecast"):
         known = covariates(station_id, context, horizon, "forecast")
         suffix = "+meteo" if known is not None else ""
-    if known is None and weather in ("auto", "observed"):
+    if weather == "observed":
         # Backtest: the rain that actually fell, like a perfect weather forecast.
         known = covariates(station_id, context, horizon, "observed")
         suffix = "+meteo-obs" if known is not None else ""
-    name = MODEL_ID.split("/")[-1].lower()
-    fitted = model == "chateau" and load_layer_d(station_id) is not None
+    name = NAME
+    fitted = False
+    if model == "chateau" and suffix:
+        from model.layer_d import load_layer_d
+
+        fitted = load_layer_d(station_id) is not None
     ab = chateau_ab(station_id, issued_at, horizon, suffix) if model == "chateau" and not fitted else None
     if ab is not None:
         q, name = ab, name + "-chateau-ab"
-    else:  # timestral, or chateau without any weather for the A + B covariates
+    else:
         q = run_timestral(context, horizon, known)
         if fitted:
             q = add_storm_head(station_id, issued_at, horizon, q, suffix, float(context.iloc[-1]))
@@ -250,6 +259,7 @@ def forecast(
         "target_date": [(issued_at + timedelta(days=i + 1)).isoformat() for i in range(horizon)],
         **q,
         "model": name + suffix,
+        "model_size_m": 28,
     })
     return jsonl(out)
 
@@ -271,15 +281,20 @@ def anomaly(
     issued = end_date - timedelta(days=window)
     context = history(station_id, issued)
     # Observed weather is fair here: was the flow abnormal given the rain that fell?
-    q = run_timestral(context, window, covariates(station_id, context, window, "observed"))
-    observed = history(station_id, end_date).iloc[-window:].to_numpy()
+    known = covariates(station_id, context, window, "observed")
+    q = run_timestral(context, window, known)
+    dates = pd.date_range(issued + timedelta(days=1), end_date, freq="D")
+    observed = history(station_id, end_date).reindex(dates).to_numpy()
     width = np.maximum(q["p90"] - q["p10"], 1e-6)
     score = np.where(observed < q["p10"], (observed - q["p10"]) / width,
                      np.where(observed > q["p90"], (observed - q["p90"]) / width, 0.0))
     out = pd.DataFrame({
         "run_id": str(uuid.uuid4()),
         "station_id": station_id,
-        "date": [(issued + timedelta(days=i + 1)).isoformat() for i in range(window)],
+        "date": dates.strftime("%Y-%m-%d"),
+        "issued_at": issued.isoformat(),
+        "model": NAME if known is None else NAME + "+meteo-obs",
+        "model_size_m": 28,
         "observed": observed,
         **q,
         "score": score,

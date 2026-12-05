@@ -15,12 +15,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from benchmark.gr6j_cemaneige import pe_oudin
-
 CACHE = Path(__file__).resolve().parents[1] / "models_cache"
 ROOT = Path(__file__).resolve().parents[1]
-# Same setting as the forecast server: TIMESTRAL_MODEL in .env (path relative to the repo root).
-MODEL_DIR = ROOT / os.environ.get("TIMESTRAL_MODEL", "models/Timestral-28M")
+MODEL_DIR = ROOT / "models" / "Timestral-28M"
+MODEL_ID = "mistralai/Timestral-28M"
 CONTEXT_DAYS = 2920
 EMA_SPANS = (14, 60, 180)
 EMA_WARMUP_START = "1980-01-01"
@@ -74,8 +72,9 @@ def load_frame(station_id: str, refresh: bool = False) -> pd.DataFrame:
         "SELECT date, argMax(precip_mm, src) AS precip_mm, argMax(temp_c, src) AS temp_c, max(src) AS wx_src FROM ("
         " SELECT date, precip_mm, temp_c, 0 AS src FROM observations FINAL"
         " WHERE station_id = {s:String} AND precip_mm IS NOT NULL"
-        " UNION ALL SELECT date, precip_mm, temp_c, 1 AS src FROM weather FINAL"
-        " WHERE station_id = {s:String} AND kind = 'observed') GROUP BY date",
+        " UNION ALL SELECT date, argMax(precip_mm, issued_at) AS precip_mm,"
+        " argMax(temp_c, issued_at) AS temp_c, 1 AS src FROM weather FINAL"
+        " WHERE station_id = {s:String} AND kind = 'observed' GROUP BY date) GROUP BY date",
         parameters={"s": station_id})
     flow = flow.set_index(pd.to_datetime(flow["date"]))["flow_m3s"].astype(float)
     wx = wx.set_index(pd.to_datetime(wx["date"]))
@@ -84,6 +83,8 @@ def load_frame(station_id: str, refresh: bool = False) -> pd.DataFrame:
     df["flow_m3s"] = flow.reindex(idx)
     df[["precip_mm", "temp_c"]] = wx[["precip_mm", "temp_c"]].astype(float).reindex(idx)
     df["precip_mm"] = hydro_day(df["precip_mm"], wx["wx_src"].reindex(idx) == 1)
+    from benchmark.gr6j_cemaneige import pe_oudin
+
     df["pet_mm"] = pe_oudin(idx, df["temp_c"].interpolate(limit_direction="both").to_numpy(), lat)
     df.attrs = {"lat": float(lat), "area_km2": float(area), "version": FRAME_VERSION}
     CACHE.mkdir(exist_ok=True)
@@ -141,15 +142,28 @@ def ema_covariates(precip: pd.Series, pet: pd.Series) -> pd.DataFrame:
 
 # --- Timestral with layers A and B ------------------------------------------------------
 
+def checkpoint() -> str:
+    ref = os.environ.get(
+        "TIMESTRAL_MODEL",
+        str(MODEL_DIR) if (MODEL_DIR / "model.safetensors").is_file() else MODEL_ID,
+    )
+    if ref == MODEL_ID:
+        return ref
+    local = ROOT / Path(ref).expanduser()
+    if local.name != "Timestral-28M":
+        raise ValueError("TIMESTRAL_MODEL must point to Timestral-28M.")
+    return str(local)
+
+
 @lru_cache(maxsize=1)
 def forecaster():
     from timestral import TimestralForecaster
 
-    return TimestralForecaster.from_pretrained(str(MODEL_DIR))
+    return TimestralForecaster.from_pretrained(checkpoint())
 
 
 def model_name() -> str:
-    return MODEL_DIR.name.lower()  # e.g. timestral-28m
+    return MODEL_DIR.name.lower()
 
 
 def forecast_ab(frame: pd.DataFrame, fit: TargetFit, issued_at, horizon: int,

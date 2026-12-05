@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS forecasts
     p50          Float64,
     p90          Float64,
     model        LowCardinality(String),
+    model_size_m UInt16 DEFAULT 0,
     created_at   DateTime DEFAULT now()
 )
 ENGINE = MergeTree
@@ -47,6 +48,9 @@ CREATE TABLE IF NOT EXISTS anomaly_scores
     run_id       UUID,
     station_id   String,
     date         Date,
+    issued_at    Date,
+    model        LowCardinality(String),
+    model_size_m UInt16 DEFAULT 0,
     observed     Float64,
     p10          Float64,
     p50          Float64,
@@ -84,7 +88,7 @@ CREATE TABLE IF NOT EXISTS weather
     loaded_at    DateTime DEFAULT now()
 )
 ENGINE = ReplacingMergeTree(loaded_at)
-ORDER BY (station_id, kind, date);
+ORDER BY (station_id, kind, date, issued_at);
 
 -- VigiEau drought restrictions in force at each station, one row per zone and check day.
 CREATE TABLE IF NOT EXISTS restrictions
@@ -123,3 +127,9 @@ CREATE TABLE IF NOT EXISTS benchmarks
 )
 ENGINE = MergeTree
 ORDER BY (station_id, issued_at, target_date);
+
+ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS model_size_m UInt16 DEFAULT 0;
+ALTER TABLE anomaly_scores
+    ADD COLUMN IF NOT EXISTS issued_at Date,
+    ADD COLUMN IF NOT EXISTS model LowCardinality(String) DEFAULT 'unknown',
+    ADD COLUMN IF NOT EXISTS model_size_m UInt16 DEFAULT 0;

@@ -1,0 +1,739 @@
+{
+  "station_name": "L'Ill à Altkirch",
+  "station_id": "A105003001",
+  "issued_at": "2026-12-04",
+  "model": "timestral-28m",
+  "observed": [
+    {
+      "date": "2026-11-21",
+      "observed": 1.539
+    },
+    {
+      "date": "2026-11-22",
+      "observed": 3.043
+    },
+    {
+      "date": "2026-11-23",
+      "observed": 6.66
+    },
+    {
+      "date": "2026-11-24",
+      "observed": 5.402
+    },
+    {
+      "date": "2026-11-25",
+      "observed": 3.127
+    },
+    {
+      "date": "2026-11-26",
+      "observed": 2.298
+    },
+    {
+      "date": "2026-11-27",
+      "observed": 1.821
+    },
+    {
+      "date": "2026-11-28",
+      "observed": 1.449
+    },
+    {
+      "date": "2026-11-29",
+      "observed": 1.26
+    },
+    {
+      "date": "2026-11-30",
+      "observed": 1.245
+    },
+    {
+      "date": "2026-12-01",
+      "observed": 1.117
+    },
+    {
+      "date": "2026-12-02",
+      "observed": 1.048
+    },
+    {
+      "date": "2026-12-03",
+      "observed": 0.993
+    },
+    {
+      "date": "2026-12-04",
+      "observed": 0.946
+    }
+  ],
+  "forecast": [
+    {
+      "date": "2026-12-05",
+      "p10": 0.8745521903,
+      "estimate": 0.9265255928,
+      "p90": 1.0678701401
+    },
+    {
+      "date": "2026-12-06",
+      "p10": 0.8366536498,
+      "estimate": 0.9297136664,
+      "p90": 1.48437953
+    },
+    {
+      "date": "2026-12-07",
+      "p10": 0.816185534,
+      "estimate": 0.9425471425,
+      "p90": 2.026787281
+    },
+    {
+      "date": "2026-12-08",
+      "p10": 0.8024908304,
+      "estimate": 0.9619212151,
+      "p90": 2.5046725273
+    },
+    {
+      "date": "2026-12-09",
+      "p10": 0.8004777431,
+      "estimate": 0.9944919348,
+      "p90": 2.8558847904
+    },
+    {
+      "date": "2026-12-10",
+      "p10": 0.8009269238,
+      "estimate": 1.0294668674,
+      "p90": 3.1356875896
+    },
+    {
+      "date": "2026-12-11",
+      "p10": 0.8014101982,
+      "estimate": 1.0606560707,
+      "p90": 3.3621892929
+    },
+    {
+      "date": "2026-12-12",
+      "p10": 0.8055284023,
+      "estimate": 1.095780611,
+      "p90": 3.5444693565
+    },
+    {
+      "date": "2026-12-13",
+      "p10": 0.8099088073,
+      "estimate": 1.1317782402,
+      "p90": 3.6242303848
+    },
+    {
+      "date": "2026-12-14",
+      "p10": 0.8090805411,
+      "estimate": 1.1605932713,
+      "p90": 3.7616534233
+    },
+    {
+      "date": "2026-12-15",
+      "p10": 0.816644311,
+      "estimate": 1.1866714954,
+      "p90": 3.8465323448
+    },
+    {
+      "date": "2026-12-16",
+      "p10": 0.8103147745,
+      "estimate": 1.208697319,
+      "p90": 3.8961381912
+    },
+    {
+      "date": "2026-12-17",
+      "p10": 0.8134785891,
+      "estimate": 1.2370078564,
+      "p90": 3.9665365219
+    },
+    {
+      "date": "2026-12-18",
+      "p10": 0.8222600222,
+      "estimate": 1.2623043059999999,
+      "p90": 4.0670247078
+    }
+  ],
+  "backtest": [
+    {
+      "date": "2026-11-21",
+      "observed": 1.539,
+      "p10": 1.1188020706,
+      "estimate": 1.3282058239,
+      "p90": 1.9679732322999999
+    },
+    {
+      "date": "2026-11-22",
+      "observed": 3.043,
+      "p10": 0.9992567301,
+      "estimate": 1.2527333498,
+      "p90": 2.358022213
+    },
+    {
+      "date": "2026-11-23",
+      "observed": 6.66,
+      "p10": 0.9523265362,
+      "estimate": 1.2243497372,
+      "p90": 2.6281149387
+    },
+    {
+      "date": "2026-11-24",
+      "observed": 5.402,
+      "p10": 0.9245135784,
+      "estimate": 1.2080893517,
+      "p90": 2.839666605
+    },
+    {
+      "date": "2026-11-25",
+      "observed": 3.127,
+      "p10": 0.9046759009,
+      "estimate": 1.1964433193,
+      "p90": 2.9863123894
+    },
+    {
+      "date": "2026-11-26",
+      "observed": 2.298,
+      "p10": 0.8949892521,
+      "estimate": 1.1911220551,
+      "p90": 3.1292631626
+    },
+    {
+      "date": "2026-11-27",
+      "observed": 1.821,
+      "p10": 0.8848199844,
+      "estimate": 1.1933478117,
+      "p90": 3.2514195442
+    },
+    {
+      "date": "2026-11-28",
+      "observed": 1.449,
+      "p10": 0.878823936,
+      "estimate": 1.1995332241,
+      "p90": 3.3659837246
+    },
+    {
+      "date": "2026-11-29",
+      "observed": 1.26,
+      "p10": 0.8711271882,
+      "estimate": 1.1969585419,
+      "p90": 3.4174900055
+    },
+    {
+      "date": "2026-11-30",
+      "observed": 1.245,
+      "p10": 0.8603204489,
+      "estimate": 1.2012002468,
+      "p90": 3.4896659851
+    },
+    {
+      "date": "2026-12-01",
+      "observed": 1.117,
+      "p10": 0.8596073389,
+      "estimate": 1.2100416422,
+      "p90": 3.5739006996000002
+    },
+    {
+      "date": "2026-12-02",
+      "observed": 1.048,
+      "p10": 0.8518153429,
+      "estimate": 1.2195965052,
+      "p90": 3.6310379505
+    },
+    {
+      "date": "2026-12-03",
+      "observed": 0.993,
+      "p10": 0.8487577438,
+      "estimate": 1.2271158695,
+      "p90": 3.702091217
+    },
+    {
+      "date": "2026-12-04",
+      "observed": 0.946,
+      "p10": 0.8510596156,
+      "estimate": 1.2454715967,
+      "p90": 3.7984461784
+    }
+  ],
+  "backtest_issued_at": "2026-11-20",
+  "backtest_metrics": {
+    "mae": 1.1750172965785717,
+    "coverage": 0.7142857142857143
+  },
+  "anomaly_score": 0.0,
+  "anomaly_date": "2026-12-04",
+  "anomaly_model": "timestral-28m",
+  "anomaly_issued_at": "2026-11-20",
+  "anomaly_low_days": 0,
+  "forecast_sql": "INSERT INTO forecasts (run_id, station_id, issued_at, target_date, p10, p50, p90, model, model_size_m)\nSELECT run_id, station_id, issued_at, target_date, p10, p50, p90, model, model_size_m\nFROM url(\n    concat('https://', {tunnel:String}, '/forecast?station_id=', {station:String},\n           '&issued_at=', {issued:String}, '&horizon=', toString({horizon:UInt16}), '&model=', {model:String}),\n    JSONEachRow,\n    'run_id UUID, station_id String, issued_at Date, target_date Date, p10 Float64, p50 Float64, p90 Float64, model String, model_size_m UInt16',\n    headers('X-Token' = {token:String})\n)",
+  "draft": {
+    "run_id": "634eea5a-67a9-49dc-b89f-270d2af7b867",
+    "station_id": "A105003001",
+    "trace_id": "5786a952d705ce23225fe0e225940b8d",
+    "plan_type": "water",
+    "status": "draft",
+    "execution_plan": {
+      "specialists": [
+        "data",
+        "forecast_anomaly"
+      ],
+      "focus": "Align irrigation scheduling with forecasted low river flows against the Q20 threshold and current VigiEau withdrawal restrictions."
+    },
+    "orchestrator_span_id": "7956cca955da9d8e",
+    "forecast": [
+      {
+        "date": "2026-12-05",
+        "p10": 0.87,
+        "estimate": 0.93,
+        "p90": 1.07
+      },
+      {
+        "date": "2026-12-06",
+        "p10": 0.84,
+        "estimate": 0.93,
+        "p90": 1.48
+      },
+      {
+        "date": "2026-12-07",
+        "p10": 0.82,
+        "estimate": 0.94,
+        "p90": 2.03
+      },
+      {
+        "date": "2026-12-08",
+        "p10": 0.8,
+        "estimate": 0.96,
+        "p90": 2.5
+      },
+      {
+        "date": "2026-12-09",
+        "p10": 0.8,
+        "estimate": 0.99,
+        "p90": 2.86
+      },
+      {
+        "date": "2026-12-10",
+        "p10": 0.8,
+        "estimate": 1.03,
+        "p90": 3.14
+      },
+      {
+        "date": "2026-12-11",
+        "p10": 0.8,
+        "estimate": 1.06,
+        "p90": 3.36
+      },
+      {
+        "date": "2026-12-12",
+        "p10": 0.81,
+        "estimate": 1.1,
+        "p90": 3.54
+      },
+      {
+        "date": "2026-12-13",
+        "p10": 0.81,
+        "estimate": 1.13,
+        "p90": 3.62
+      },
+      {
+        "date": "2026-12-14",
+        "p10": 0.81,
+        "estimate": 1.16,
+        "p90": 3.76
+      },
+      {
+        "date": "2026-12-15",
+        "p10": 0.82,
+        "estimate": 1.19,
+        "p90": 3.85
+      },
+      {
+        "date": "2026-12-16",
+        "p10": 0.81,
+        "estimate": 1.21,
+        "p90": 3.9
+      },
+      {
+        "date": "2026-12-17",
+        "p10": 0.81,
+        "estimate": 1.24,
+        "p90": 3.97
+      },
+      {
+        "date": "2026-12-18",
+        "p10": 0.82,
+        "estimate": 1.26,
+        "p90": 4.07
+      }
+    ],
+    "observed": [
+      {
+        "date": "2026-11-21",
+        "observed": 1.54
+      },
+      {
+        "date": "2026-11-22",
+        "observed": 3.04
+      },
+      {
+        "date": "2026-11-23",
+        "observed": 6.66
+      },
+      {
+        "date": "2026-11-24",
+        "observed": 5.4
+      },
+      {
+        "date": "2026-11-25",
+        "observed": 3.13
+      },
+      {
+        "date": "2026-11-26",
+        "observed": 2.3
+      },
+      {
+        "date": "2026-11-27",
+        "observed": 1.82
+      },
+      {
+        "date": "2026-11-28",
+        "observed": 1.45
+      },
+      {
+        "date": "2026-11-29",
+        "observed": 1.26
+      },
+      {
+        "date": "2026-11-30",
+        "observed": 1.25
+      },
+      {
+        "date": "2026-12-01",
+        "observed": 1.12
+      },
+      {
+        "date": "2026-12-02",
+        "observed": 1.05
+      },
+      {
+        "date": "2026-12-03",
+        "observed": 0.99
+      },
+      {
+        "date": "2026-12-04",
+        "observed": 0.95
+      }
+    ],
+    "rain": [
+      {
+        "date": "2026-12-05",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-06",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-07",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-08",
+        "precipitation": 0.3
+      },
+      {
+        "date": "2026-12-09",
+        "precipitation": 1.0
+      },
+      {
+        "date": "2026-12-10",
+        "precipitation": 11.3
+      },
+      {
+        "date": "2026-12-11",
+        "precipitation": 18.6
+      },
+      {
+        "date": "2026-12-12",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-13",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-14",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-15",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-16",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-17",
+        "precipitation": 0.0
+      },
+      {
+        "date": "2026-12-18",
+        "precipitation": 0.0
+      }
+    ],
+    "summary": "River flow stays low but steady over the two weeks, with a median of 1.06 m³/s on December 11 (range 0.8 to 3.36 m³/s). Heavy rain on December 10 and 11 lets you skip watering those days, and you can water normally the rest of the time without taking extra water from the river.",
+    "days": [
+      {
+        "date": "2026-12-05",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected and the river flow is low but steady."
+      },
+      {
+        "date": "2026-12-06",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected."
+      },
+      {
+        "date": "2026-12-07",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected."
+      },
+      {
+        "date": "2026-12-08",
+        "action": "water_less",
+        "advice": "Water a little less than usual. Only 0.3 mm of rain is expected, which will not help much."
+      },
+      {
+        "date": "2026-12-09",
+        "action": "water_less",
+        "advice": "Water a little less than usual. Only 1 mm of rain is expected, which will not help much."
+      },
+      {
+        "date": "2026-12-10",
+        "action": "skip",
+        "advice": "Do not water. 11.3 mm of rain is expected, enough for the crops."
+      },
+      {
+        "date": "2026-12-11",
+        "action": "skip",
+        "advice": "Do not water. 18.6 mm of rain is expected, enough for the crops."
+      },
+      {
+        "date": "2026-12-12",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected and the river flow is rising."
+      },
+      {
+        "date": "2026-12-13",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected."
+      },
+      {
+        "date": "2026-12-14",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected."
+      },
+      {
+        "date": "2026-12-15",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected."
+      },
+      {
+        "date": "2026-12-16",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected."
+      },
+      {
+        "date": "2026-12-17",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected."
+      },
+      {
+        "date": "2026-12-18",
+        "action": "water",
+        "advice": "Water early in the morning. No rain is expected."
+      }
+    ],
+    "evidence": [
+      {
+        "date": "2026-12-10",
+        "p10": 0.8,
+        "p90": 3.14
+      },
+      {
+        "date": "2026-12-11",
+        "p10": 0.8,
+        "p90": 3.36
+      },
+      {
+        "date": "2026-12-18",
+        "p10": 0.82,
+        "p90": 4.07
+      }
+    ],
+    "data_gaps": [
+      "No data on pump capacity or efficiency under varying river flow",
+      "Local or crop-specific restrictions are unverified despite no active VigiEau listings",
+      "No crop-specific water needs for mixed vegetables"
+    ],
+    "extra_withdrawal_m3": 0,
+    "forecast_issued_at": "2026-12-04",
+    "forecast_model": "timestral-28m",
+    "incident": {
+      "kind": "low_flow",
+      "simulated": true,
+      "q20_m3_s": 0.7582,
+      "message": "Check upcoming lower flow bounds against the station low-flow reference."
+    },
+    "horizon_days": 14,
+    "specialist_reports": {
+      "data": {
+        "findings": "No active irrigation restrictions are currently listed for the area around station A105003001 in VigiEau. Rain is forecasted for December 8 (0.3 mm), December 9 (1.0 mm), December 10 (11.3 mm), and December 11 (18.6 mm). The remaining days in the forecast show no meaningful precipitation.",
+        "risks": [
+          "No zone-specific restrictions are available from VigiEau, so local or crop-specific rules may apply but are unverified.",
+          "The rain forecast shows only light precipitation (≤1 mm) on December 8 and 9, which is unlikely to significantly reduce irrigation needs.",
+          "The forecast for December 10 and 11 shows moderate to heavy rain, which may temporarily reduce irrigation requirements but could also lead to local runoff or restrictions not yet published."
+        ]
+      },
+      "forecast_anomaly": {
+        "findings": "The flow at station A1105003001 is stable around 1 m³/s, with no anomalies in the past two weeks. The forecast shows a gradual increase over the next 14 days, from 0.93 m³/s (p50) on Dec 5 to 1.26 m³/s (p50) by Dec 18. Uncertainty grows over time, especially from Dec 7, with p90 values suggesting potential high-flow events up to 4.07 m³/s by Dec 18, while p10 remains stable around 0.8 m³/s.",
+        "risks": []
+      }
+    },
+    "critic": {
+      "concerns": [
+        "Unverified local or crop-specific irrigation restrictions despite no active listings in VigiEau",
+        "Light rain forecast (≤1 mm) on Dec 8-9 unlikely to reduce irrigation needs significantly",
+        "Moderate to heavy rain on Dec 10-11 may trigger temporary restrictions or runoff not yet published",
+        "High uncertainty in river flow forecast (p90 up to 4.07 m³/s) complicates withdrawal planning",
+        "No data on pump capacity limits or efficiency under varying flow conditions"
+      ],
+      "focus": "Draft a flexible irrigation plan that accounts for unverified restrictions, rain impacts, and high-flow uncertainty while ensuring pump sustainability."
+    },
+    "checks": {
+      "rule_grounded": 1.0,
+      "rule_no_extra_withdrawal": 1.0,
+      "rule_checked_restrictions": 1.0,
+      "rule_reports_gaps": 1.0
+    },
+    "gates": {
+      "gate_forecast_available": 1.0,
+      "gate_specialists_reported": 1.0,
+      "gate_days_in_window": 1.0
+    },
+    "judge": {
+      "groundedness": 0.95,
+      "clarity": 1.0,
+      "no_extra_withdrawal": 1,
+      "reason": "Plan aligns closely with forecast and restrictions, with minor discrepancies in river flow medians."
+    },
+    "workflow": [
+      {
+        "name": "Planner",
+        "detail": "Align irrigation scheduling with forecasted low river flows against the Q20 threshold and current VigiEau withdrawal restrictions.",
+        "model": "mistral-large-4-0",
+        "latency_s": 4.105,
+        "status": "ok"
+      },
+      {
+        "name": "Data specialist",
+        "detail": "No active irrigation restrictions are currently listed for the area around station A105003001 in VigiEau. Rain is forecasted for December 8 (0.3 mm), December 9 (1.0 mm), December 10 (11.3 mm), and De",
+        "model": "mistral-small-latest",
+        "latency_s": 3.347,
+        "status": "ok"
+      },
+      {
+        "name": "Forecast & Anomaly specialist",
+        "detail": "The flow at station A1105003001 is stable around 1 m³/s, with no anomalies in the past two weeks. The forecast shows a gradual increase over the next 14 days, from 0.93 m³/s (p50) on Dec 5 to 1.26 m³/",
+        "model": "mistral-small-latest",
+        "latency_s": 2.883,
+        "status": "ok"
+      },
+      {
+        "name": "Critic",
+        "detail": "Draft a flexible irrigation plan that accounts for unverified restrictions, rain impacts, and high-flow uncertainty while ensuring pump sustainability.",
+        "model": "mistral-small-latest",
+        "latency_s": 1.321,
+        "status": "ok"
+      },
+      {
+        "name": "Drafter",
+        "detail": "Prepare a daily draft using the critic review",
+        "model": "mistral-small-latest",
+        "latency_s": 5.823,
+        "status": "ok"
+      },
+      {
+        "name": "Final decision",
+        "detail": "Check the proposal and submit it for human review",
+        "model": "mistral-large-4-0",
+        "latency_s": 17.308,
+        "status": "ok"
+      },
+      {
+        "name": "Judge",
+        "detail": "Rule gates and judge scores",
+        "model": "mistral-small-latest",
+        "latency_s": 0.818,
+        "status": "ok"
+      }
+    ],
+    "metrics": {
+      "latency_s": 35.606,
+      "input_tokens": 19493,
+      "output_tokens": 4794,
+      "cost_usd": 0.012441
+    },
+    "trace_url": "https://cloud.langfuse.com/project/cmxadnmln01cgad0jj2oh9o1r/traces/5786a952d705ce23225fe0e225940b8d",
+    "queries": [
+      {
+        "sql": "SELECT lat, lon FROM stations FINAL WHERE station_id = {station_id:String}",
+        "parameters": {
+          "station_id": "A105003001"
+        },
+        "rows": 1
+      },
+      {
+        "sql": "SELECT count() AS days, toString(min(target_date)) AS start, toString(max(target_date)) AS end FROM (SELECT target_date FROM forecasts WHERE run_id = (SELECT run_id FROM forecasts WHERE station_id = {station_id:String} AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs') ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) AND station_id = {station_id:String} ORDER BY target_date LIMIT 14)",
+        "parameters": {
+          "station_id": "A105003001"
+        },
+        "rows": 1
+      },
+      {
+        "sql": "SELECT lat, lon FROM stations FINAL WHERE station_id = {station_id:String}",
+        "parameters": {
+          "station_id": "A105003001"
+        },
+        "rows": 1
+      },
+      {
+        "sql": "SELECT toString(date) AS date, round(flow_m3s, 2) AS flow_m3s, precip_mm FROM observations FINAL WHERE station_id = {station_id:String} AND flow_m3s IS NOT NULL AND observations.date <= (SELECT max(issued_at) FROM forecasts WHERE station_id = {station_id:String}) ORDER BY date DESC LIMIT {days:UInt32}",
+        "parameters": {
+          "station_id": "A105003001",
+          "days": 14
+        },
+        "rows": 14
+      },
+      {
+        "sql": "SELECT toString(issued_at) AS issued_at, toString(target_date) AS date, round(p10, 2) AS p10, round(p50, 2) AS p50, round(p90, 2) AS p90, model FROM forecasts WHERE run_id = (SELECT run_id FROM forecasts WHERE station_id = {station_id:String} AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs') ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) AND station_id = {station_id:String} ORDER BY target_date LIMIT 14",
+        "parameters": {
+          "station_id": "A105003001"
+        },
+        "rows": 14
+      },
+      {
+        "sql": "SELECT toString(date) AS date, round(observed, 2) AS observed, round(p10, 2) AS p10, round(p50, 2) AS p50, round(p90, 2) AS p90, round(score, 2) AS score, model, toString(issued_at) AS issued_at FROM anomaly_scores WHERE run_id = (SELECT run_id FROM anomaly_scores WHERE station_id = {station_id:String} AND startsWith(model, 'timestral-28m') ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) AND station_id = {station_id:String} ORDER BY date",
+        "parameters": {
+          "station_id": "A105003001"
+        },
+        "rows": 14
+      }
+    ],
+    "evaluations": {
+      "rule_grounded": 1.0,
+      "rule_no_extra_withdrawal": 1.0,
+      "rule_checked_restrictions": 1.0,
+      "rule_reports_gaps": 1.0,
+      "gate_forecast_available": 1.0,
+      "gate_specialists_reported": 1.0,
+      "gate_days_in_window": 1.0,
+      "judge_groundedness": 0.95,
+      "judge_clarity": 1.0,
+      "judge_no_extra_withdrawal": 1.0
+    }
+  }
+}

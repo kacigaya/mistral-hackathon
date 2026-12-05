@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS outlooks
     p50           Float64,
     p90           Float64,
     members       UInt8,                       -- 1 for NWP, 12 for ESP
-    model         LowCardinality(String),      -- e.g. timestral-28m-chateau-ab (+ later layers)
+    model         LowCardinality(String),      -- e.g. timestral-28m-chateau-ab-nwp (+ layer suffixes)
     created_at    DateTime DEFAULT now()
 )
 ENGINE = MergeTree

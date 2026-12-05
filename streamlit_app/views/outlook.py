@@ -7,7 +7,7 @@ from views.forecast import RenderForecast
 MAX_DAYS = 90
 MODELS = {
     "chateau": "Chat'eau (Timestral + storm head)",
-    "timestral": "Timestral",
+    "timestral": "Timestral-28M",
 }
 
 
@@ -36,7 +36,7 @@ def RenderCustomForecast(station_id: str) -> None:
            "so their band is wider." if rain_days > 0 else "No rain forecast is stored for this station.")
     )
 
-    stored = live.stored_forecast(station_id, issued_at, int(days), chateau)
+    stored = live.stored_forecast(station_id, issued_at, int(days), chateau and rain_days >= days)
     if stored is None:
         if not live.tunnel_configured():
             st.warning("Set FORECAST_TUNNEL and FORECAST_TOKEN in .env to run Timestral.")
@@ -47,8 +47,8 @@ def RenderCustomForecast(station_id: str) -> None:
         with st.spinner(f"Running {MODELS[model]} for {days} days…"):
             try:
                 live.run_forecast(station_id, issued_at, int(days), chateau)
-            except Exception as exc:  # tunnel or server down should not crash the page
-                st.error(f"The forecast run failed: {exc}")
+            except Exception:
+                st.error("The forecast request failed. Check the tunnel and forecast server, then try again.")
                 return
         stored = live.stored_forecast(station_id, issued_at, int(days), None)
         if stored is None:

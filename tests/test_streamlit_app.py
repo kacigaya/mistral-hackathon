@@ -170,7 +170,7 @@ class liveCopilotTest(unittest.TestCase):
             "forecast": sample["forecast"],
             "backtest": sample["backtest"],
             "anomaly_score": -0.5,
-            "model": "timestral-209m",
+            "model": "timestral-28m",
             "issued_at": "2025-08-07",
         }))
         self.benchmarks = self.enterContext(patch("live.benchmarks_available", return_value=True))
@@ -187,7 +187,7 @@ class liveCopilotTest(unittest.TestCase):
         self.assertFalse(app.exception)
         run.assert_called_once_with("O001004003", ANY)
         self.assertIn("VigiEau did not answer.", app.warning[0].value)
-        self.assertTrue(any("timestral-209m issued" in item.value for item in app.caption))
+        self.assertTrue(any("timestral-28m issued" in item.value for item in app.caption))
         self.assertTrue(any("each model" in item.value for item in app.tabs[1].header))
         plan = next(t.value for t in app.table if "Day" in t.value.columns)
         self.assertEqual(list(plan["Day"]), ["Wednesday 13 Aug", "Thursday 14 Aug"])
@@ -198,6 +198,16 @@ class liveCopilotTest(unittest.TestCase):
         )
         self.assertEqual(len(app.tabs[0].get("vega_lite_chart")), 3)
         self.assertTrue(any("Awaiting review" in item.value for item in app.markdown))
+
+    def testIncidentDrillStartsTheSelectedStation(self, _, run):
+        app = self.clickhouse_app()
+        app.button(key="open_river_bulletin").click().run()
+        run.assert_not_called()
+        app.button(key="incident_farm").click().run()
+        self.assertFalse(app.exception)
+        station, profile = run.call_args.args
+        self.assertEqual(station, "O001004003")
+        self.assertTrue(profile["incident"]["simulated"])
 
     def testMapSelectionChoosesStation(self, _, run):
         app = self.clickhouse_app()
@@ -262,3 +272,33 @@ class liveCopilotTest(unittest.TestCase):
         self.assertTrue(any("Decision: Approved" in item.value for item in app.markdown))
         self.assertFalse(any(button.label == "Approve plan" for button in app.button))
         self.assertEqual(save.call_args.args[:5], (DRAFT["run_id"], "O001004003", "decision", "approved", "approved"))
+
+
+def test_incident_uses_first_upcoming_lower_bound_breach():
+    from incidents import low_flow
+
+    rows = [
+        {"date": "2026-12-07", "p10": 0.6},
+        {"date": "2026-12-03", "p10": 0.4},
+        {"date": "2026-12-05", "p10": 0.75},
+        {"date": "2026-12-06", "p10": 0.7},
+    ]
+    as_of = date(2026, 12, 5)
+    assert low_flow(rows, 0.75, as_of) == {"date": "2026-12-06", "p10": 0.7, "q20": 0.75}
+    assert low_flow(rows, 0.6, as_of) is None
+
+
+@patch("copilot.services.clickhouse")
+@patch("copilot.services.mistral")
+def test_replay_displays_the_saved_run_without_service_calls(mistral, clickhouse):
+    app = AppTest.from_file(str(app_dir / "app.py"), default_timeout=10).run()
+    app.segmented_control(key="source").set_value("Replay").run()
+    assert not app.exception
+    assert any("timestral-28m issued 2026-12-04" in caption.value for caption in app.caption)
+    assert any("Orchestrator plan" in panel.label for panel in app.expander)
+    assert {metric.label for metric in app.metric} >= {"Run time", "Estimated cost"}
+    assert "Open Langfuse trace" in [link.label for link in app.get("link_button")]
+    assert not any(button.label == "Approve plan" for button in app.button)
+    assert any("1.18 m³/s" in item.value for item in app.tabs[1].markdown)
+    clickhouse.assert_not_called()
+    mistral.assert_not_called()

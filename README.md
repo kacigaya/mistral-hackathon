@@ -40,9 +40,9 @@ flowchart LR
 ```
 
 1. The loaders in `ingest/` pull historical basins and flows from CAMELS-FR, daily flows from Hub'Eau (`QmnJ`), weather and NWP forecasts from Open-Meteo, and active drought decrees from VigiEau into ClickHouse.
-2. ClickHouse SQL queries in `sql/forecast.sql` call `forecast_server/app.py` over `url()` to run Timestral zero-shot on CPU and store daily `p10`, `p50`, `p90` quantiles and anomaly scores.
+2. ClickHouse SQL queries in `sql/forecast.sql` call `forecast_server/app.py` over `url()` to run Timestral-28M zero-shot on CPU and store daily `p10`, `p50`, `p90` quantiles and anomaly scores.
 3. Optional scripts in `model/` and `benchmark/` compute 14-day blended NWP outlooks (AROME, ARPEGE, ECMWF, GFS), 90-day ESP outlooks, Layer D storm increments, and GR6J-CemaNeige backtests.
-4. Mistral Large 4 (`mistral-large-4-0`) reads the station's forecast, observations, anomalies, VigiEau rules, and Open-Meteo rain through server-pinned tools, then saves a structured plan with `submit_plan`.
+4. Mistral Large 4 (`mistral-large-4-0`) plans and delegates to Data, Forecast & Anomaly, Critic, and Drafter agents. It then checks the result and submits it for human review with `submit_plan`.
 5. Langfuse logs each prompt, tool call, SQL query, rule check, `mistral-small-latest` judge score, and the reviewer's final decision.
 
 ## Stack
@@ -50,7 +50,7 @@ flowchart LR
 | Layer | Technology | Role |
 |---|---|---|
 | UI and map | Streamlit 1.68, PyDeck, Altair | 654-station France map, drought bulletin, backtest charts, and review form |
-| Flow forecasting | Timestral (`Timestral-28M` / `209M`), PyTorch (CPU), FastAPI, Uvicorn | Zero-shot quantile forecasts (`p10`/`p50`/`p90`) and anomaly scores via ClickHouse `url()` |
+| Flow forecasting | Timestral-28M, PyTorch (CPU), FastAPI, Uvicorn | Zero-shot quantile forecasts (`p10`/`p50`/`p90`) and anomaly scores via ClickHouse `url()` |
 | Hydrology and outlooks | `scipy` (`GR6J-CemaNeige`, Layer D storm head), Open-Meteo NWP | 14-day NWP blend, 90-day ESP outlooks, and calibrated rainfall-runoff backtests |
 | Copilot and validation | Mistral Large 4 (`mistral-large-4-0`), `mistral-small-latest`, `jsonschema` | Tool-calling plan drafts, schema checks, and judge scoring |
 | Storage | ClickHouse (`clickhouse-connect`) | Observations, forecasts, anomalies, weather, restrictions, benchmarks, and decisions |
@@ -67,7 +67,7 @@ uv pip install --python .venv/bin/python -r streamlit_app/requirements.txt
 .venv/bin/python -m streamlit run streamlit_app/app.py
 ```
 
-Open `http://127.0.0.1:8501` and pick **Sample** or **ClickHouse** in the sidebar under **Data source**.
+Open `http://127.0.0.1:8501` and pick **Replay**, **Sample**, or **ClickHouse** under **Data source**. Replay opens a captured run with its traces and backtest evidence. See [the five-minute demo](PLAN.md).
 
 For ClickHouse mode and local Timestral inference:
 
@@ -76,14 +76,17 @@ For ClickHouse mode and local Timestral inference:
 
    ```sh
    uv pip install --python .venv/bin/python -r requirements.txt
-   uvicorn forecast_server.app:app --host 0.0.0.0 --port 8000
+   .venv/bin/hf download mistralai/Timestral-28M config.json model.safetensors --local-dir models/Timestral-28M
+   .venv/bin/uvicorn forecast_server.app:app --env-file .env --host 127.0.0.1 --port 8000
    ```
+
+3. Follow the [ClickHouse and tunnel setup](AGENTS.md#timestral-28m-and-clickhouse). Install SciPy with `uv pip install --python .venv/bin/python scipy` to use the optional Chat'eau storm forecast, GR6J benchmark, or outlook scripts.
 
 Run the test suite:
 
 ```sh
-uv pip install --python .venv/bin/python pytest
-.venv/bin/python -m pytest tests
+uv pip install --python .venv/bin/python -r requirements.txt pytest
+.venv/bin/python -m pytest tests -v
 ```
 
 ## Project layout

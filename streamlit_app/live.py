@@ -39,6 +39,7 @@ def forecast_stations() -> list[dict]:
     rows = _client().query(
         "SELECT f.station_id, any(s.name), max(f.created_at) AS last_run "
         "FROM forecasts f LEFT JOIN stations s FINAL ON s.station_id = f.station_id "
+        "WHERE startsWith(f.model, 'timestral-28m') AND NOT endsWith(f.model, '+meteo-obs') "
         "GROUP BY f.station_id ORDER BY last_run DESC"
     ).result_rows
     return [{"station_id": r[0], "name": r[1] or r[0]} for r in rows]
@@ -57,7 +58,8 @@ def load(station_id: str) -> dict | None:
     params = {"s": station_id}
     run = ch.query(
         "SELECT run_id, issued_at, model FROM forecasts WHERE station_id = {s:String} "
-        "ORDER BY created_at DESC LIMIT 1",
+        "AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs') "
+        "ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1",
         parameters=params,
     ).first_row
     if run is None:
@@ -69,7 +71,8 @@ def load(station_id: str) -> dict | None:
         {"date": d.isoformat(), "p10": p10, "estimate": p50, "p90": p90}
         for d, p10, p50, p90 in ch.query(
             "SELECT target_date, p10, p50, p90 FROM forecasts "
-            "WHERE run_id = {r:UUID} ORDER BY target_date",
+            "WHERE station_id = {s:String} AND issued_at = {d:Date} AND run_id = {r:UUID} "
+            "ORDER BY target_date",
             parameters=params,
         ).result_rows
     ]
@@ -81,31 +84,60 @@ def load(station_id: str) -> dict | None:
             parameters=params,
         ).result_rows
     ]
-    # Backtest: the same run against what was later observed (only if those days exist).
-    backtest = [
-        {"date": d.isoformat(), "observed": q, "p10": p10, "estimate": p50, "p90": p90}
-        for d, q, p10, p50, p90 in ch.query(
-            "SELECT f.target_date, o.flow_m3s, f.p10, f.p50, f.p90 FROM forecasts f "
-            "JOIN (SELECT date, flow_m3s FROM observations FINAL WHERE station_id = {s:String}) o "
-            "ON o.date = f.target_date "
-            "WHERE f.run_id = {r:UUID} AND o.flow_m3s IS NOT NULL ORDER BY f.target_date",
-            parameters=params,
-        ).result_rows
-    ]
+    backtest_rows = backtest_evidence(ch, station_id)
     anomaly = ch.query(
-        "SELECT date, score FROM anomaly_scores WHERE station_id = {s:String} "
-        "ORDER BY created_at DESC, date DESC LIMIT 1",
+        "SELECT toString(date) AS date, score, model, toString(issued_at) AS issued_at, "
+        "countIf(score < -1) OVER () AS low_days "
+        "FROM anomaly_scores WHERE station_id = {s:String} AND run_id = ("
+        "SELECT run_id FROM anomaly_scores WHERE station_id = {s:String} "
+        "AND startsWith(model, 'timestral-28m') ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) "
+        "ORDER BY date DESC LIMIT 1",
         parameters=params,
     ).result_rows
     return {
+        "station_id": station_id,
         "issued_at": issued_at.isoformat(),
         "model": model,
         "observed": observed,
         "forecast": forecast,
-        "backtest": backtest,
+        "backtest": [
+            {key: row[key] for key in ("date", "observed", "p10", "estimate", "p90")}
+            for row in backtest_rows
+        ],
+        "backtest_issued_at": backtest_rows[0]["issued_at"] if backtest_rows else None,
+        "backtest_metrics": (
+            {key: backtest_rows[0][key] for key in ("mae", "coverage")}
+            if backtest_rows else None
+        ),
         "anomaly_score": anomaly[0][1] if anomaly else None,
-        "anomaly_date": anomaly[0][0].isoformat() if anomaly else None,
+        "anomaly_date": anomaly[0][0] if anomaly else None,
+        "anomaly_model": anomaly[0][2] if anomaly else None,
+        "anomaly_issued_at": anomaly[0][3] if anomaly else None,
+        "anomaly_low_days": anomaly[0][4] if anomaly else 0,
     }
+
+
+def backtest_evidence(ch, station_id: str) -> list[dict]:
+    return list(ch.query(
+        "WITH (SELECT max(date) FROM observations FINAL "
+        "WHERE station_id = {s:String} AND flow_m3s IS NOT NULL) AS last_observed, "
+        "pilot AS (SELECT run_id, issued_at FROM forecasts "
+        "WHERE station_id = {s:String} AND issued_at < last_observed "
+        "AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs') "
+        "GROUP BY run_id, issued_at HAVING max(target_date) <= last_observed "
+        "ORDER BY issued_at DESC, max(created_at) DESC, run_id DESC LIMIT 1) "
+        "SELECT toString(f.target_date) AS date, o.flow_m3s AS observed, "
+        "f.p10, f.p50 AS estimate, f.p90, toString(f.issued_at) AS issued_at, "
+        "avg(abs(f.p50 - o.flow_m3s)) OVER () AS mae, "
+        "avg(toUInt8(o.flow_m3s BETWEEN f.p10 AND f.p90)) OVER () AS coverage "
+        "FROM forecasts f "
+        "JOIN (SELECT date, flow_m3s FROM observations FINAL WHERE station_id = {s:String} "
+        "AND flow_m3s IS NOT NULL AND date > (SELECT issued_at FROM pilot)) o "
+        "ON o.date = f.target_date "
+        "WHERE f.station_id = {s:String} AND f.run_id = (SELECT run_id FROM pilot) "
+        "AND f.issued_at = (SELECT issued_at FROM pilot) ORDER BY f.target_date",
+        parameters={"s": station_id},
+    ).named_results())
 
 
 # ---------------------------------------------------------------- backtest comparison
@@ -129,7 +161,8 @@ def latest_past_run(station_id: str) -> tuple | None:
     row = _client().query(
         "SELECT issued_at, horizon FROM ("
         " SELECT issued_at, max(target_date) - issued_at AS horizon, max(created_at) AS t"
-        " FROM forecasts WHERE station_id = {s:String} GROUP BY run_id, issued_at"
+        " FROM forecasts WHERE station_id = {s:String} AND startsWith(model, 'timestral-28m') "
+        " AND NOT endsWith(model, '+meteo-obs') GROUP BY run_id, issued_at"
         " UNION ALL"
         " SELECT issued_at, max(target_date) - issued_at, max(created_at)"
         " FROM benchmarks WHERE station_id = {s:String} GROUP BY run_id, issued_at"
@@ -175,7 +208,8 @@ def window_runs(station_id: str, start, end) -> dict:
         "AND target_date BETWEEN {a:Date} AND {b:Date} "
         "AND run_id IN (SELECT argMax(run_id, (covers, t)) FROM ("
         "  SELECT model, run_id, max(target_date) >= {b:Date} AS covers, max(created_at) AS t"
-        "  FROM forecasts WHERE station_id = {s:String} AND issued_at = {a:Date} - 1"
+        "  FROM forecasts WHERE station_id = {s:String} AND issued_at = {a:Date} - 1 "
+        "  AND startsWith(model, 'timestral-28m') AND NOT endsWith(model, '+meteo-obs')"
         "  GROUP BY model, run_id) GROUP BY model) "
         "ORDER BY model, date",
         parameters=p,
@@ -200,17 +234,10 @@ def window_runs(station_id: str, start, end) -> dict:
     return out
 
 
-def _forecast_sql() -> str:
-    """The /forecast statement from sql/forecast.sql, with a parameterized horizon."""
+def forecast_sql() -> str:
     text = (REPO / "sql" / "forecast.sql").read_text(encoding="utf-8")
-    stmt = next(s for s in text.split(";") if "/forecast?" in s)
-    stmt = "\n".join(line for line in stmt.splitlines() if not line.strip().startswith("--"))
-    fixed = "'&horizon=14'"
-    if fixed not in stmt:
-        raise RuntimeError("sql/forecast.sql changed: horizon is no longer '&horizon=14'")
-    return stmt.replace(
-        fixed, "'&horizon=', toString({horizon:UInt16}), '&model=', {model:String}"
-    ).strip()
+    stmt = next(part for part in text.split(";") if "/forecast?" in part)
+    return "\n".join(line for line in stmt.splitlines() if not line.strip().startswith("--")).strip()
 
 
 def tunnel_configured() -> bool:
@@ -229,7 +256,7 @@ def _run_timestral(station_id: str, issued_at, horizon: int, model: str = "times
         send_receive_timeout=600,
     )
     ch.command(
-        _forecast_sql(),
+        forecast_sql(),
         parameters={
             "tunnel": os.environ["FORECAST_TUNNEL"].removeprefix("https://").rstrip("/"),
             "token": os.environ["FORECAST_TOKEN"],
@@ -306,8 +333,9 @@ def forget_job(station_id: str, issued_at, horizon: int) -> None:
 def weather_forecast_end(station_id: str):
     """Last day covered by the stored Open-Meteo forecast, or None."""
     return _client().query(
-        "SELECT max(date) FROM weather FINAL WHERE station_id = {s:String} AND kind = 'forecast'",
-        parameters={"s": station_id},
+        "SELECT maxOrNull(date) FROM weather FINAL WHERE station_id = {s:String} AND kind = 'forecast' "
+        "AND issued_at <= {d:Date}",
+        parameters={"s": station_id, "d": last_observed(station_id)},
     ).first_row[0]
 
 
@@ -321,7 +349,8 @@ def stored_forecast(station_id: str, issued_at, horizon: int, chateau: bool | No
             None: ""}[chateau]
     row = _client().query(
         "SELECT run_id, any(model) FROM forecasts WHERE station_id = {s:String} "
-        f"AND issued_at = {{d:Date}} {like} GROUP BY run_id "
+        f"AND issued_at = {{d:Date}} {like} AND startsWith(model, 'timestral-28m') "
+        "AND NOT endsWith(model, '+meteo-obs') GROUP BY run_id "
         "HAVING count() = {h:UInt16} ORDER BY max(created_at) DESC LIMIT 1",
         parameters=p,
     ).result_rows

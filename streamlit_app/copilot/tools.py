@@ -19,9 +19,12 @@ class ToolError(Exception):
 
 
 def latest_run(table: str) -> str:
+    extra = " AND NOT endsWith(model, '+meteo-obs')" if table == "forecasts" else ""
     return (
-        f"run_id = (SELECT argMax(run_id, created_at) FROM {table} "
-        "WHERE station_id = {station_id:String}) AND station_id = {station_id:String}"
+        f"run_id = (SELECT run_id FROM {table} "
+        "WHERE station_id = {station_id:String} AND startsWith(model, 'timestral-28m')"
+        f"{extra} ORDER BY issued_at DESC, created_at DESC, run_id DESC LIMIT 1) "
+        "AND station_id = {station_id:String}"
     )
 
 
@@ -30,7 +33,7 @@ def get_forecast(station_id: str) -> dict[str, Any]:
         "SELECT toString(issued_at) AS issued_at, toString(target_date) AS date, "
         "round(p10, 2) AS p10, round(p50, 2) AS p50, round(p90, 2) AS p90, model "
         f"FROM forecasts WHERE {latest_run('forecasts')} "
-        "ORDER BY target_date",
+        "ORDER BY target_date LIMIT 14",
         {"station_id": station_id},
     )
     if not rows:
@@ -63,7 +66,8 @@ def get_observations(station_id: str, days: int) -> dict[str, Any]:
 def get_anomaly_scores(station_id: str) -> dict[str, Any]:
     rows = query(
         "SELECT toString(date) AS date, round(observed, 2) AS observed, "
-        "round(p10, 2) AS p10, round(p90, 2) AS p90, round(score, 2) AS score "
+        "round(p10, 2) AS p10, round(p50, 2) AS p50, round(p90, 2) AS p90, "
+        "round(score, 2) AS score, model, toString(issued_at) AS issued_at "
         f"FROM anomaly_scores WHERE {latest_run('anomaly_scores')} "
         "ORDER BY date",
         {"station_id": station_id},
@@ -134,7 +138,8 @@ def get_rain_forecast(station_id: str) -> dict[str, Any]:
     window = query(
         "SELECT count() AS days, toString(min(target_date)) AS start, "
         "toString(max(target_date)) AS end "
-        f"FROM forecasts WHERE {latest_run('forecasts')}",
+        f"FROM (SELECT target_date FROM forecasts WHERE {latest_run('forecasts')} "
+        "ORDER BY target_date LIMIT 14)",
         {"station_id": station_id},
     )[0]
     if not window["days"]:

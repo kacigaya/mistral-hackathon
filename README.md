@@ -110,3 +110,11 @@ benchmark/       GR6J-CemaNeige rainfall-runoff benchmark (ported from INRAE air
 sql/             ClickHouse table schemas and Timestral SQL inference queries
 tests/           Unit and Streamlit/map/copilot/fluvial tests
 ```
+
+## License
+
+The code is available under the [MIT License](LICENSE), with these exceptions:
+
+- `benchmark/gr6j_cemaneige.py` and `benchmark/gradt_valery2010.csv` are ported from [INRAE airGR](https://cran.r-project.org/package=airGR) 1.7.9. They are available under [GPL-2](benchmark/LICENSE-GPL-2.0.txt) only.
+- `benchmark/run.py`, `forecast_server/app.py`, `model/features.py`, and `model/outlook.py` import the airGR port. If you redistribute them together with the port, follow the GPL-2 terms for the combined work.
+- The fonts in `streamlit_app/static/fonts/` and each skill in `.agents/skills/` with a `LICENSE` file keep their own licenses.
